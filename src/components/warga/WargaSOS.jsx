@@ -38,22 +38,23 @@ function MapPanController({ center }) {
 
 // Lokasi murni real GPS (mencegah pemalsuan lokasi)
 
-export default function WargaSOS({ onNavigate, geo: externalGeo, isEmergencyActive = false, isPersonalSim = false, simStatus = null, onStartSimulationAwas = null }) {
+export default function WargaSOS({ onNavigate, geo: externalGeo, userProfile = null, isEmergencyActive = false, isPersonalSim = false, simStatus = null, onStartSimulationAwas = null }) {
   const { user } = useAuth();
+  const activeUser = userProfile || user;
   const internalGeo = useGeolocation();
   const geo = externalGeo || internalGeo;
 
-  // Validasi Darurat: Pengiriman SOS HANYA aktif jika status desa AWAS (prob >= 76%), status darurat backend aktif, ATAU Simulasi Akun Warga di fase AWAS
+  // Validasi Darurat: Pengiriman SOS HANYA aktif jika status desa AWAS (prob >= 76%), status darurat backend aktif, ATAU Simulasi (Pribadi/Global) di fase AWAS
   const isEmergency = useMemo(() => {
-    if (isPersonalSim) {
-      return Boolean(simStatus?.is_emergency || simStatus?.risk_level === 'awas' || Number(simStatus?.probability) >= 76);
+    if (isPersonalSim || simStatus?.is_running) {
+      return Boolean(isEmergencyActive || simStatus?.is_emergency || simStatus?.risk_level === 'awas' || Number(simStatus?.probability) >= 76);
     }
     return Boolean(
       isEmergencyActive ||
-      user?.risk_level === 'awas' ||
-      Number(user?.current_probability) >= 76
+      activeUser?.risk_level === 'awas' ||
+      Number(activeUser?.current_probability) >= 76
     );
-  }, [isPersonalSim, simStatus, isEmergencyActive, user]);
+  }, [isPersonalSim, simStatus, isEmergencyActive, activeUser]);
 
   const [activeTab, setActiveTab] = useState('create'); // 'create' or 'history'
   const [step, setStep] = useState(1);
@@ -458,8 +459,8 @@ export default function WargaSOS({ onNavigate, geo: externalGeo, isEmergencyActi
         : (address || 'Lokasi Warga');
 
       const payload = {
-        reporter_id: user?.id || 1,
-        village_id: user?.village_id || 3,
+        reporter_id: activeUser?.id || 1,
+        village_id: Number(activeUser?.village_id) || 3,
         gps_latitude: gpsLocation.lat,
         gps_longitude: gpsLocation.lng,
         gps_address: fullAddress,
@@ -1243,12 +1244,14 @@ export default function WargaSOS({ onNavigate, geo: externalGeo, isEmergencyActi
           {step === 3 && ticket && (
             <div className="sos-step">
               <div className="sos-success-hero">
-                <div className="sos-success-icon">✓</div>
-                <h3 className="sos-section-title" style={{ color: '#15803d' }}>
-                  Permintaan SOS Berhasil Dikirim!
+                <div className="sos-success-icon">{ticket._local_only ? '⚠️' : '✓'}</div>
+                <h3 className="sos-section-title" style={{ color: ticket._local_only ? '#b45309' : '#15803d' }}>
+                  {ticket._local_only ? 'Tiket SOS Tersimpan Lokal (Server Offline)' : 'Permintaan SOS Berhasil Dikirim!'}
                 </h3>
                 <p className="sos-section-desc" style={{ marginBottom: 0 }}>
-                  Laporan darurat Anda telah masuk ke monitor Pusdalops BPBD Baureno.
+                  {ticket._local_only
+                    ? 'Server backend tidak terjangkau dari perangkat ini sehingga tiket hanya tersimpan di browser Anda dan belum masuk ke monitor Admin.'
+                    : 'Laporan darurat Anda telah masuk ke monitor Pusdalops BPBD Baureno.'}
                 </p>
               </div>
 

@@ -49,9 +49,9 @@ export default function SOSManager() {
     }
   }
 
-  const fetchTickets = async () => {
+  const fetchTickets = async (silent = false) => {
     try {
-      setLoading(true)
+      if (!silent) setLoading(true)
       const data = await getSOSTickets()
       setTickets(data)
       if (data.length > 0 && !selectedTicketId) {
@@ -60,25 +60,27 @@ export default function SOSManager() {
     } catch (err) {
       console.error('Failed to fetch tickets:', err)
     } finally {
-      setLoading(false)
+      if (!silent) setLoading(false)
     }
   }
 
   useEffect(() => {
     fetchTickets()
+    const pollTimer = setInterval(() => fetchTickets(true), 8000)
 
-    wsService.connect('sos')
-    const unsubNew = wsService.on('sos_new', (payload) => {
-      fetchTickets()
+    wsService.connect('sos', { role: 'admin' })
+    const unsubNew = wsService.on('sos_new', () => {
+      fetchTickets(true)
     })
     const unsubUpd = wsService.on('sos_updated', () => {
-      fetchTickets()
+      fetchTickets(true)
     })
     const unsubDispatched = wsService.on('sos_dispatched', () => {
-      fetchTickets()
+      fetchTickets(true)
     })
 
     return () => {
+      clearInterval(pollTimer)
       unsubNew()
       unsubUpd()
       unsubDispatched()

@@ -34,8 +34,16 @@ def auto_migrate_columns():
                 for col in table.columns:
                     if col.name not in existing_cols:
                         col_type = col.type.compile(engine.dialect)
+                        default_clause = ""
+                        if isinstance(col.default.arg, bool) if col.default and not callable(col.default.arg) else False:
+                            default_clause = f" DEFAULT {1 if col.default.arg else 0}"
+                        elif col.default and not callable(col.default.arg) and isinstance(col.default.arg, (int, float)):
+                            default_clause = f" DEFAULT {col.default.arg}"
                         print(f"Adding missing column '{col.name}' ({col_type}) to table '{table_name}'...")
-                        conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col.name} {col_type}"))
+                        conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col.name} {col_type}{default_clause}"))
+
+                if table_name == "sos_tickets":
+                    conn.execute(text("UPDATE sos_tickets SET is_simulation = 0 WHERE is_simulation IS NULL"))
 
                 # Sinkronisasi indeks yang didefinisikan pada model
                 existing_indexes = {idx["name"] for idx in inspector.get_indexes(table_name) if idx.get("name")}

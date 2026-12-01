@@ -1,5 +1,18 @@
-const API_BASE_URL = (import.meta.env.VITE_API_URL || 'http://localhost:8000').replace(/\/+$/, '');
-const DEFAULT_TIMEOUT = 3500;
+function resolveDefaultApiBaseUrl() {
+  if (import.meta.env.VITE_API_URL) {
+    return import.meta.env.VITE_API_URL.replace(/\/+$/, '');
+  }
+  if (typeof window !== 'undefined' && window.location.protocol === 'http:') {
+    const h = window.location.hostname;
+    if (h && h !== 'localhost' && h !== '127.0.0.1' && h !== '0.0.0.0') {
+      return `http://${h}:8000`;
+    }
+  }
+  return 'http://localhost:8000';
+}
+
+const API_BASE_URL = resolveDefaultApiBaseUrl();
+const DEFAULT_TIMEOUT = 10000;
 const OFFLINE_COOLDOWN_MS = 15000;
 let lastOfflineTimestamp = 0;
 const inFlightGets = new Map();
@@ -38,20 +51,21 @@ function isRemoteClient() {
 }
 
 export async function apiFetch(endpoint, options = {}) {
-  // Jika frontend diakses dari internet/HP (bukan localhost) tapi API_BASE_URL masih localhost:8000:
-  // Browser di HP tidak mungkin menjangkau localhost laptop developer dan fetch HTTP akan di-block (mixed content).
-  // Langsung tolak tanpa menunggu timeout 8-10 detik agar fallback demo berjalan instan!
+  const method = (options.method || 'GET').toUpperCase();
+  const isGet = method === 'GET' && !options.body;
+
+  // Jika frontend diakses dari internet HTTPS (bukan localhost/LAN HTTP) tapi API_BASE_URL masih localhost:8000:
+  // Browser di perangkat eksternal tidak dapat menjangkau localhost laptop developer dan mixed-content diblokir.
   if (isRemoteClient() && isLocalhost(API_BASE_URL)) {
     throw new ApiError('Server backend lokal tidak dapat dihubungi dari perangkat eksternal.', 0);
   }
 
-  // Fast-fail circuit breaker: jika backend baru saja terdeteksi offline, langsung gunakan fallback lokal (0ms)
-  if (lastOfflineTimestamp > 0 && Date.now() - lastOfflineTimestamp < OFFLINE_COOLDOWN_MS) {
+  // Fast-fail circuit breaker hanya untuk GET (mutasi POST/PUT/DELETE tetap selalu dicoba ke server)
+  if (isGet && lastOfflineTimestamp > 0 && Date.now() - lastOfflineTimestamp < OFFLINE_COOLDOWN_MS) {
     throw new ApiError('Server tidak dapat dihubungi (mode respons cepat lokal aktif).', 0);
   }
 
   // Deduplikasi in-flight GET requests untuk meningkatkan kecepatan & menghemat bandwidth
-  const isGet = (!options.method || options.method.toUpperCase() === 'GET') && !options.body;
   const token = typeof localStorage !== 'undefined' ? localStorage.getItem('access_token') : null;
   const cacheKey = isGet ? `${endpoint}::${token || ''}` : null;
 
