@@ -130,9 +130,9 @@ function WargaHome() {
   const [userProfile, setUserProfile] = useState(null)
   const [selectedVillageId, setSelectedVillageId] = useState(null)
   const [realEmergencyActive, setRealEmergencyActive] = useState(false)
+  const [globalSimStatus, setGlobalSimStatus] = useState(null)
   const personalSim = usePersonalSimulation(userProfile?.id)
-  const simStatus = personalSim.simStatus
-  const isEmergencyActive = personalSim.isRunning ? personalSim.isEmergency : realEmergencyActive
+  const simStatus = personalSim.isRunning ? personalSim.simStatus : globalSimStatus
   const [showNotifDropdown, setShowNotifDropdown] = useState(false)
   const [showProfileDropdown, setShowProfileDropdown] = useState(false)
   const [showProfileModal, setShowProfileModal] = useState(false)
@@ -144,6 +144,22 @@ function WargaHome() {
   const geo = useGeolocation()
   const [currentTime, setCurrentTime] = useState(new Date())
   const { data: realtimeData } = useDashboardRealtime()
+
+  const activeVillageIdForEmergency = selectedVillageId || userProfile?.village_id || 3
+  const activeVillageRealtime = realtimeData?.villages?.find(v => Number(v.id) === Number(activeVillageIdForEmergency))
+  const isVillageAwasRealtime = Boolean(
+    activeVillageRealtime &&
+    (activeVillageRealtime.current_risk_level === 'awas' ||
+      activeVillageRealtime.risk_level === 'awas' ||
+      Number(activeVillageRealtime.current_probability ?? activeVillageRealtime.probability ?? 0) >= 76)
+  )
+  const isGlobalSimAwas = Boolean(
+    globalSimStatus?.is_running &&
+    (globalSimStatus?.risk_level === 'awas' || Number(globalSimStatus?.probability) >= 76)
+  )
+  const isEmergencyActive = personalSim.isRunning
+    ? personalSim.isEmergency
+    : Boolean(realEmergencyActive || isVillageAwasRealtime || isGlobalSimAwas)
 
   useEffect(() => {
     if (!sidebarOpen) return
@@ -293,14 +309,19 @@ function WargaHome() {
     apiFetch('/emergency/1')
       .then(res => setRealEmergencyActive(res?.is_emergency_active || false))
       .catch(() => {})
+
+    getSimulationStatus()
+      .then(st => setGlobalSimStatus(st || null))
+      .catch(() => {})
       
     wsService.connect('alerts', {
       villageId: userProfile?.village_id || selectedVillageId,
       userId: userProfile?.id,
       role: 'user',
     })
-    const unsub = wsService.on('emergency_status', (data) => setRealEmergencyActive(data?.is_active || false))
-    return () => { unsub(); }
+    const unsub = wsService.on('emergency_status', (data) => setRealEmergencyActive(data?.is_emergency_active ?? data?.is_active ?? false))
+    const unsubSim = wsService.on('simulation_status', (data) => setGlobalSimStatus(data || null))
+    return () => { unsub(); unsubSim(); }
   }, [])
 
   const handleSelectTab = (tab) => {
@@ -1165,10 +1186,11 @@ function AdminHome() {
       if (st && st.is_running) setIsEmergency(true)
     }).catch(() => {})
     fetchTickets()
+    const pollTimer = setInterval(fetchTickets, 8000)
 
     wsService.connect('alerts', { role: 'admin' })
-    wsService.connect('sos')
-    const unsubAlerts = wsService.on('emergency_status', (data) => setIsEmergency(data.is_active))
+    wsService.connect('sos', { role: 'admin' })
+    const unsubAlerts = wsService.on('emergency_status', (data) => setIsEmergency(data?.is_emergency_active ?? data?.is_active ?? false))
     const unsubSim = wsService.on('simulation_status', (data) => {
       setSimStatus(data)
       if (data) {
@@ -1186,13 +1208,18 @@ function AdminHome() {
     const unsubSosUpd = wsService.on('sos_updated', () => {
       fetchTickets()
     })
+    const unsubSosDispatched = wsService.on('sos_dispatched', () => {
+      fetchTickets()
+    })
 
     return () => {
       clearInterval(timer)
+      clearInterval(pollTimer)
       unsubAlerts()
       unsubSim()
       unsubSosNew()
       unsubSosUpd()
+      unsubSosDispatched()
     }
   }, [])
 

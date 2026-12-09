@@ -16,6 +16,7 @@ export async function createSOSTicket(data) {
       submitted_at: nowIso,
       created_at: nowIso,
       is_simulation: Boolean(data.is_simulation),
+      _local_only: true,
     };
     try {
       const tickets = JSON.parse(localStorage.getItem('sigab_local_sos_tickets') || '[]');
@@ -32,13 +33,14 @@ export async function createSOSTicket(data) {
     const res = await apiFetch('/sos', {
       method: 'POST',
       body: JSON.stringify(data),
+      timeout: 15000,
     });
     // Simpan juga salinan tiket ke local storage agar persistensi ganda terjaga
     // dan riwayat tidak pernah hilang baik online maupun offline
     try {
       const tickets = JSON.parse(localStorage.getItem('sigab_local_sos_tickets') || '[]');
       const filtered = tickets.filter(t => String(t.id) !== String(res.id) && String(t.ticket_number) !== String(res.ticket_number));
-      filtered.unshift({ ...res, is_simulation: Boolean(res.is_simulation || data.is_simulation) });
+      filtered.unshift({ ...res, is_simulation: Boolean(res.is_simulation || data.is_simulation), _local_only: false });
       localStorage.setItem('sigab_local_sos_tickets', JSON.stringify(filtered));
     } catch {}
     return res;
@@ -54,15 +56,18 @@ export async function createSOSTicket(data) {
     const currentToken = typeof localStorage !== 'undefined' ? (localStorage.getItem('access_token') || '') : '';
     const isDemoSession = !currentToken || currentToken.startsWith('demo-') || currentToken.startsWith('sigab-');
     const isAuthError = err.status === 401 || (err.message || '').toLowerCase().includes('validate credentials');
-    const isNotEmergencyError = (err.status === 400 || err.status === 403) && (err.message || '').toLowerCase().includes('darurat');
 
-    // Jika mode simulasi atau offline/demo, selalu simpan ke fallback lokal agar tiket tidak hilang
-    if (isNetworkOrTimeout || (isAuthError && (isDemoSession || data.is_simulation)) || (isNotEmergencyError && data.is_simulation) || data.is_simulation) {
-      console.warn('Menggunakan penyimpanan tiket SOS lokal (mode simulasi / offline / demo session).');
+    // Hanya simpan ke fallback lokal jika server benar-benar tidak dapat dijangkau (offline/timeout)
+    // Jangan menelan error server (401/404/422/500) secara diam-diam agar pengajuan tidak gagal masuk ke admin tanpa ketahuan
+    if (isNetworkOrTimeout) {
+      console.warn('Server offline/timeout, menyimpan tiket SOS ke fallback lokal:', err.message);
       return saveLocalFallback();
     }
 
     if (isAuthError) {
+      if (isDemoSession) {
+        throw new Error('Akun sedang berada di sesi demo offline (saat login tadi server tidak terjangkau). Silakan keluar dan masuk kembali agar tiket SOS terkirim ke server & Admin.');
+      }
       throw new Error('Sesi login Anda telah berakhir. Silakan keluar dan masuk kembali untuk mengirim SOS ke server.');
     }
 
@@ -212,6 +217,7 @@ export async function uploadSOSPhoto(file) {
     return await apiFetch('/sos/upload-photo', {
       method: 'POST',
       body: formData,
+      timeout: 15000,
     });
   } catch {
     // Fallback: convert file to data URL for offline preview

@@ -33,7 +33,13 @@ logger = logging.getLogger("sigab.main")
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startup event: Inisialisasi data awal database jika masih kosong
+    # Startup event: Sinkronkan skema kolom DB & inisialisasi data awal
+    try:
+        from init_db import init_db
+        init_db()
+    except Exception as e:
+        logger.warning(f"Startup DB migration error: {e}")
+
     try:
         from seed_db import seed
         seed()

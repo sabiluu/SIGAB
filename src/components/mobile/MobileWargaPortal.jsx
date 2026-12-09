@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useCallback } from 'react'
 import { logout, getProfile } from '../../services/authService'
-import { apiFetch } from '../../services/api'
+import { apiFetch, getSimulationStatus } from '../../services/api'
 import { getSOSTickets, getMyTickets, createSOSTicket } from '../../services/sosService'
 import { getShelters } from '../../services/shelterService'
 import { getFloodIncidents } from '../../services/floodService'
@@ -113,6 +113,7 @@ export default function MobileWargaView() {
   const [showRejectModal, setShowRejectModal] = useState(false)
   const [showNotifSheet, setShowNotifSheet] = useState(false)
   const [realEmergencyActive, setRealEmergencyActive] = useState(false)
+  const [globalSimStatus, setGlobalSimStatus] = useState(null)
   const [directShelters, setDirectShelters] = useState([])
 
   // Real-time notifications (synced with desktop & localStorage)
@@ -315,9 +316,20 @@ export default function MobileWargaView() {
       role: 'user',
     })
 
+    getSimulationStatus()
+      .then((st) => {
+        if (mounted) setGlobalSimStatus(st || null)
+      })
+      .catch(() => {})
+
     const unsubEmergency = wsService.on('emergency_status', (data) => {
-      setRealEmergencyActive(data?.is_active || false)
-      if (data?.is_active) playSosAlertTone()
+      const active = data?.is_emergency_active ?? data?.is_active ?? false
+      setRealEmergencyActive(active)
+      if (active) playSosAlertTone()
+    })
+
+    const unsubSim = wsService.on('simulation_status', (data) => {
+      setGlobalSimStatus(data || null)
     })
 
     const unsubSosNew = wsService.on('sos_new', () => {
@@ -333,6 +345,7 @@ export default function MobileWargaView() {
       mounted = false
       clearInterval(t)
       unsubEmergency()
+      unsubSim()
       unsubSosNew()
       unsubSosUpd()
     }
@@ -446,17 +459,22 @@ export default function MobileWargaView() {
     })
   }, [villages, personalSim.isRunning, simStatus, activeVillage.id])
 
-  // Validasi Darurat: Pengiriman SOS aktif jika status desa AWAS (prob >= 76%), status darurat backend aktif, ATAU Simulasi Akun Warga di fase AWAS
+  // Validasi Darurat: Pengiriman SOS HANYA aktif jika status desa AWAS (prob >= 76%), status darurat backend aktif, ATAU Simulasi di fase AWAS
   const isEmergency = useMemo(() => {
     if (personalSim.isRunning) {
       return Boolean(personalSim.isEmergency || simStatus?.risk_level === 'awas' || Number(simStatus?.probability) >= 76)
     }
+    const isGlobalSimAwas = Boolean(
+      globalSimStatus?.is_running &&
+      (globalSimStatus?.risk_level === 'awas' || Number(globalSimStatus?.probability) >= 76)
+    )
     return Boolean(
       realEmergencyActive ||
+      isGlobalSimAwas ||
       activeVillage.risk_level === 'awas' ||
       Number(activeVillage.probability) >= 76
     )
-  }, [personalSim.isRunning, personalSim.isEmergency, simStatus, realEmergencyActive, activeVillage])
+  }, [personalSim.isRunning, personalSim.isEmergency, simStatus, globalSimStatus, realEmergencyActive, activeVillage])
 
   // Catat otomatis notifikasi peringatan ketika simulasi memasuki fase waspada/siaga/awas
   useEffect(() => {
@@ -577,7 +595,7 @@ export default function MobileWargaView() {
     try {
       const uLat = geo.latitude || -7.1155
       const uLon = geo.longitude || 112.0835
-      const isSimMode = Boolean(personalSim.isRunning || simStatus?.is_running)
+      const isSimMode = Boolean(personalSim.isRunning || simStatus?.is_running || globalSimStatus?.is_running)
       const createdTicket = await createSOSTicket({
         reporter_id: userProfile?.id || 1,
         name: userProfile.full_name || 'Warga Baureno',
@@ -597,9 +615,11 @@ export default function MobileWargaView() {
         is_simulation: isSimMode,
       })
       setSosSuccessMsg(
-        isSimMode
-          ? '🚨 [MODE SIMULASI] Sinyal SOS simulasi berhasil dikirim ke Pusdalops BPBD Baureno!'
-          : 'Sinyal SOS darurat berhasil dikirim ke Pusdalops BPBD Baureno! Tim sedang memverifikasi lokasi Anda.'
+        createdTicket?._local_only
+          ? '⚠️ Server backend tidak terjangkau — tiket SOS tersimpan lokal di perangkat ini saja dan belum masuk ke Admin.'
+          : isSimMode
+            ? '🚨 [MODE SIMULASI] Sinyal SOS simulasi berhasil dikirim ke Pusdalops BPBD Baureno!'
+            : 'Sinyal SOS darurat berhasil dikirim ke Pusdalops BPBD Baureno! Tim sedang memverifikasi lokasi Anda.'
       )
       setSosPatokan('')
       if (createdTicket) {

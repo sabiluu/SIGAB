@@ -1,6 +1,6 @@
 """Pydantic schemas untuk SOS Ticket."""
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from datetime import datetime
 from typing import Optional, Literal
 from decimal import Decimal
@@ -47,6 +47,11 @@ class SOSTicketResponse(BaseModel):
     photo_url: Optional[str]
     is_simulation: bool = False
     status: str
+
+    @field_validator("is_simulation", mode="before")
+    @classmethod
+    def coerce_is_simulation(cls, v):
+        return bool(v) if v is not None else False
     priority_score: int
     assigned_admin_id: Optional[int]
     assigned_unit: Optional[str]

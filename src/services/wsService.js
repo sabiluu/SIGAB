@@ -10,9 +10,21 @@
  *   - Update village_id secara dinamis tanpa reconnect
  */
 
-const WS_BASE_URL = (import.meta.env.VITE_WS_URL || import.meta.env.VITE_API_URL || 'http://localhost:8000')
-  .replace(/\/+$/, '')
-  .replace(/^http/, 'ws');
+function resolveWsBaseUrl() {
+  const envUrl = import.meta.env.VITE_WS_URL || import.meta.env.VITE_API_URL;
+  if (envUrl) {
+    return envUrl.replace(/\/+$/, '').replace(/^http/, 'ws');
+  }
+  if (typeof window !== 'undefined' && window.location.protocol === 'http:') {
+    const h = window.location.hostname;
+    if (h && h !== 'localhost' && h !== '127.0.0.1' && h !== '0.0.0.0') {
+      return `ws://${h}:8000`;
+    }
+  }
+  return 'ws://localhost:8000';
+}
+
+const WS_BASE_URL = resolveWsBaseUrl();
 
 const RECONNECT_BASE_DELAY = 2000;  // 2 detik
 const RECONNECT_MAX_DELAY = 30000;  // 30 detik
