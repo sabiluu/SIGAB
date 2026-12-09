@@ -10,9 +10,11 @@ export default function PoskoManager() {
   const [loading, setLoading] = useState(true)
   const [showAddModal, setShowAddModal] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [addFormError, setAddFormError] = useState('')
   const [showEditModal, setShowEditModal] = useState(false)
   const [editingShelter, setEditingShelter] = useState(null)
   const [editSubmitting, setEditSubmitting] = useState(false)
+  const [editFormError, setEditFormError] = useState('')
   const [newShelter, setNewShelter] = useState({
     name: '',
     address: '',
@@ -24,6 +26,31 @@ export default function PoskoManager() {
     contact_person: '',
     contact_phone: ''
   })
+
+  const validatePoskoFields = (data) => {
+    const name = String(data.name ?? '').trim()
+    const address = String(data.address ?? '').trim()
+    const contactPerson = String(data.contact_person ?? '').trim()
+    const contactPhone = String(data.contact_phone ?? '').trim()
+    const villageId = parseInt(data.village_id, 10)
+    const capTotal = parseInt(data.capacity_total, 10)
+    const capOccupied = parseInt(data.capacity_occupied, 10)
+    const lat = parseFloat(data.latitude)
+    const lon = parseFloat(data.longitude)
+
+    if (!name) return 'Nama Posko wajib diisi.'
+    if (!address) return 'Alamat Lengkap wajib diisi.'
+    if (Number.isNaN(villageId) || villageId <= 0) return 'Wilayah Desa wajib dipilih.'
+    if (data.capacity_total === '' || Number.isNaN(capTotal) || capTotal < 1) return 'Kapasitas Total wajib diisi (minimal 1 jiwa).'
+    if (data.capacity_occupied === '' || Number.isNaN(capOccupied) || capOccupied < 0) return 'Jumlah terisi wajib diisi (minimal 0).'
+    if (capOccupied > capTotal) return 'Jumlah terisi tidak boleh melebihi Kapasitas Total.'
+    if (!contactPerson) return 'Penanggung Jawab (PIC) wajib diisi.'
+    if (!contactPhone) return 'No. Telepon / WhatsApp wajib diisi.'
+    if (!/^[0-9+\-\s()]{8,20}$/.test(contactPhone)) return 'Format No. Telepon / WhatsApp tidak valid (minimal 8 digit angka).'
+    if (data.latitude === '' || Number.isNaN(lat) || lat < -90 || lat > 90) return 'Latitude GPS wajib diisi dengan angka yang valid.'
+    if (data.longitude === '' || Number.isNaN(lon) || lon < -180 || lon > 180) return 'Longitude GPS wajib diisi dengan angka yang valid.'
+    return null
+  }
 
   useEffect(() => {
     fetchPoskos()
@@ -85,12 +112,19 @@ export default function PoskoManager() {
       contact_phone: posko.contact_phone || '',
       is_active: posko.is_active !== false,
     })
+    setEditFormError('')
     setShowEditModal(true)
   }
 
   const handleSaveEditShelter = async (e) => {
     e.preventDefault()
     if (!editingShelter) return
+    const validationError = validatePoskoFields(editingShelter)
+    if (validationError) {
+      setEditFormError(validationError)
+      return
+    }
+    setEditFormError('')
     setEditSubmitting(true)
     try {
       const payload = {
@@ -110,7 +144,7 @@ export default function PoskoManager() {
       setEditingShelter(null)
       fetchPoskos()
     } catch (err) {
-      alert('Gagal mengupdate posko: ' + (err.message || err))
+      setEditFormError('Gagal mengupdate posko: ' + (err.message || err))
     } finally {
       setEditSubmitting(false)
     }
@@ -128,17 +162,28 @@ export default function PoskoManager() {
 
   const handleAddShelter = async (e) => {
     e.preventDefault()
+    const validationError = validatePoskoFields(newShelter)
+    if (validationError) {
+      setAddFormError(validationError)
+      return
+    }
+    setAddFormError('')
     setSubmitting(true)
     try {
       await createShelter({
         ...newShelter,
+        name: newShelter.name.trim(),
+        address: newShelter.address.trim(),
+        contact_person: newShelter.contact_person.trim(),
+        contact_phone: newShelter.contact_phone.trim(),
         village_id: parseInt(newShelter.village_id, 10),
         capacity_total: parseInt(newShelter.capacity_total, 10),
-        capacity_occupied: parseInt(newShelter.capacity_occupied, 10) || 0,
+        capacity_occupied: parseInt(newShelter.capacity_occupied, 10),
         latitude: parseFloat(newShelter.latitude),
         longitude: parseFloat(newShelter.longitude),
       })
       setShowAddModal(false)
+      setAddFormError('')
       setNewShelter({
         name: '',
         address: '',
@@ -152,7 +197,7 @@ export default function PoskoManager() {
       })
       fetchPoskos()
     } catch (err) {
-      alert('Gagal menambah posko: ' + err.message)
+      setAddFormError('Gagal menambah posko: ' + (err.message || err))
     } finally {
       setSubmitting(false)
     }
@@ -335,15 +380,23 @@ export default function PoskoManager() {
       {/* Modal Tambah Posko */}
       {showAddModal && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '20px' }}>
-          <div style={{ background: '#fff', borderRadius: '12px', padding: '24px', width: '100%', maxWidth: '500px', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+          <div style={{ background: '#fff', borderRadius: '12px', padding: '24px', width: '100%', maxWidth: '520px', maxHeight: '90vh', overflowY: 'auto', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1)' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
               <h3 style={{ margin: 0 }}>Tambah Posko Pengungsian</h3>
-              <button onClick={() => setShowAddModal(false)} style={{ background: 'none', border: 'none', fontSize: '1.2rem', cursor: 'pointer' }}>✕</button>
+              <button type="button" onClick={() => { setShowAddModal(false); setAddFormError(''); }} style={{ background: 'none', border: 'none', fontSize: '1.2rem', cursor: 'pointer' }}>✕</button>
             </div>
+            <p style={{ margin: '0 0 14px 0', fontSize: '0.78rem', color: '#64748b' }}>
+              Semua kolom bertanda <strong style={{ color: '#dc2626' }}>*</strong> wajib diisi lengkap.
+            </p>
+            {addFormError && (
+              <div style={{ background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', padding: '10px 12px', borderRadius: '8px', fontSize: '0.8rem', fontWeight: 600, marginBottom: '12px' }}>
+                {addFormError}
+              </div>
+            )}
             <form onSubmit={handleAddShelter}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 'bold', marginBottom: '4px' }}>Nama Posko</label>
+                  <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 'bold', marginBottom: '4px' }}>Nama Posko <span style={{ color: '#dc2626' }}>*</span></label>
                   <input 
                     type="text" 
                     required 
@@ -354,7 +407,7 @@ export default function PoskoManager() {
                   />
                 </div>
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 'bold', marginBottom: '4px' }}>Alamat Lengkap</label>
+                  <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 'bold', marginBottom: '4px' }}>Alamat Lengkap <span style={{ color: '#dc2626' }}>*</span></label>
                   <input 
                     type="text" 
                     required 
@@ -365,8 +418,9 @@ export default function PoskoManager() {
                   />
                 </div>
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 'bold', marginBottom: '4px' }}>Desa</label>
+                  <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 'bold', marginBottom: '4px' }}>Desa <span style={{ color: '#dc2626' }}>*</span></label>
                   <select 
+                    required
                     value={newShelter.village_id}
                     onChange={e => setNewShelter({ ...newShelter, village_id: e.target.value })}
                     style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
@@ -378,7 +432,7 @@ export default function PoskoManager() {
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                   <div>
-                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 'bold', marginBottom: '4px' }}>Kapasitas Total</label>
+                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 'bold', marginBottom: '4px' }}>Kapasitas Total <span style={{ color: '#dc2626' }}>*</span></label>
                     <input 
                       type="number" 
                       min="1"
@@ -389,10 +443,11 @@ export default function PoskoManager() {
                     />
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 'bold', marginBottom: '4px' }}>Terisi Awal</label>
+                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 'bold', marginBottom: '4px' }}>Terisi Awal <span style={{ color: '#dc2626' }}>*</span></label>
                     <input 
                       type="number" 
                       min="0"
+                      required
                       value={newShelter.capacity_occupied}
                       onChange={e => setNewShelter({ ...newShelter, capacity_occupied: e.target.value })}
                       style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
@@ -401,22 +456,50 @@ export default function PoskoManager() {
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                   <div>
-                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 'bold', marginBottom: '4px' }}>Penanggung Jawab (PIC)</label>
+                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 'bold', marginBottom: '4px' }}>Penanggung Jawab (PIC) <span style={{ color: '#dc2626' }}>*</span></label>
                     <input 
                       type="text" 
-                      placeholder="Nama petugas"
+                      required
+                      placeholder="Nama koordinator posko"
                       value={newShelter.contact_person}
                       onChange={e => setNewShelter({ ...newShelter, contact_person: e.target.value })}
                       style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
                     />
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 'bold', marginBottom: '4px' }}>Nomor Telepon</label>
+                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 'bold', marginBottom: '4px' }}>No. Telepon / WhatsApp <span style={{ color: '#dc2626' }}>*</span></label>
                     <input 
                       type="tel" 
-                      placeholder="08123456789"
+                      required
+                      placeholder="0812xxxxxxxx"
                       value={newShelter.contact_phone}
                       onChange={e => setNewShelter({ ...newShelter, contact_phone: e.target.value })}
+                      style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+                    />
+                  </div>
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 'bold', marginBottom: '4px' }}>Latitude GPS <span style={{ color: '#dc2626' }}>*</span></label>
+                    <input 
+                      type="number" 
+                      step="any"
+                      required
+                      placeholder="-7.129"
+                      value={newShelter.latitude}
+                      onChange={e => setNewShelter({ ...newShelter, latitude: e.target.value })}
+                      style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
+                    />
+                  </div>
+                  <div>
+                    <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 'bold', marginBottom: '4px' }}>Longitude GPS <span style={{ color: '#dc2626' }}>*</span></label>
+                    <input 
+                      type="number" 
+                      step="any"
+                      required
+                      placeholder="112.105"
+                      value={newShelter.longitude}
+                      onChange={e => setNewShelter({ ...newShelter, longitude: e.target.value })}
                       style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', border: '1px solid #cbd5e1' }}
                     />
                   </div>
@@ -424,7 +507,7 @@ export default function PoskoManager() {
                 <div style={{ display: 'flex', gap: '10px', marginTop: '12px' }}>
                   <button 
                     type="button" 
-                    onClick={() => setShowAddModal(false)}
+                    onClick={() => { setShowAddModal(false); setAddFormError(''); }}
                     style={{ flex: 1, padding: '10px', borderRadius: '6px', border: '1px solid #cbd5e1', background: '#fff', cursor: 'pointer' }}
                   >
                     Batal
@@ -446,7 +529,7 @@ export default function PoskoManager() {
       {showEditModal && editingShelter && (
         <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '20px' }}>
           <div style={{ background: '#fff', borderRadius: '12px', padding: '24px', width: '100%', maxWidth: '520px', maxHeight: '90vh', overflowY: 'auto', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
               <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '8px', color: '#0f172a' }}>
                 <span>✏️</span> Edit Informasi Posko
               </h3>
@@ -455,18 +538,24 @@ export default function PoskoManager() {
                 onClick={() => {
                   setShowEditModal(false)
                   setEditingShelter(null)
+                  setEditFormError('')
                 }} 
                 style={{ background: 'none', border: 'none', fontSize: '1.2rem', cursor: 'pointer', color: '#64748b' }}
               >
                 ✕
               </button>
             </div>
+            {editFormError && (
+              <div style={{ background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', padding: '10px 12px', borderRadius: '8px', fontSize: '0.8rem', fontWeight: 600, marginBottom: '12px' }}>
+                {editFormError}
+              </div>
+            )}
             
             <form onSubmit={handleSaveEditShelter}>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                 <div>
                   <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, marginBottom: '4px', color: '#334155' }}>
-                    Nama Posko Pengungsian *
+                    Nama Posko Pengungsian <span style={{ color: '#dc2626' }}>*</span>
                   </label>
                   <input 
                     type="text" 
@@ -479,7 +568,7 @@ export default function PoskoManager() {
 
                 <div>
                   <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, marginBottom: '4px', color: '#334155' }}>
-                    Alamat Lengkap / Patokan *
+                    Alamat Lengkap / Patokan <span style={{ color: '#dc2626' }}>*</span>
                   </label>
                   <input 
                     type="text" 
@@ -492,9 +581,10 @@ export default function PoskoManager() {
 
                 <div>
                   <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, marginBottom: '4px', color: '#334155' }}>
-                    Wilayah Desa Terkait *
+                    Wilayah Desa Terkait <span style={{ color: '#dc2626' }}>*</span>
                   </label>
                   <select 
+                    required
                     value={editingShelter.village_id}
                     onChange={e => setEditingShelter({ ...editingShelter, village_id: Number(e.target.value) })}
                     style={{ width: '100%', padding: '8px 12px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '0.9rem' }}
@@ -508,7 +598,7 @@ export default function PoskoManager() {
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, marginBottom: '4px', color: '#334155' }}>
-                      Kapasitas Maksimal (Jiwa) *
+                      Kapasitas Maksimal (Jiwa) <span style={{ color: '#dc2626' }}>*</span>
                     </label>
                     <input 
                       type="number" 
@@ -521,7 +611,7 @@ export default function PoskoManager() {
                   </div>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, marginBottom: '4px', color: '#334155' }}>
-                      Pengungsi Terdata (Jiwa) *
+                      Pengungsi Terdata (Jiwa) <span style={{ color: '#dc2626' }}>*</span>
                     </label>
                     <input 
                       type="number" 
@@ -537,10 +627,11 @@ export default function PoskoManager() {
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, marginBottom: '4px', color: '#334155' }}>
-                      Penanggung Jawab (PIC)
+                      Penanggung Jawab (PIC) <span style={{ color: '#dc2626' }}>*</span>
                     </label>
                     <input 
                       type="text" 
+                      required
                       placeholder="Nama koordinator posko"
                       value={editingShelter.contact_person}
                       onChange={e => setEditingShelter({ ...editingShelter, contact_person: e.target.value })}
@@ -549,10 +640,11 @@ export default function PoskoManager() {
                   </div>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, marginBottom: '4px', color: '#334155' }}>
-                      No. Telepon / WhatsApp
+                      No. Telepon / WhatsApp <span style={{ color: '#dc2626' }}>*</span>
                     </label>
                     <input 
                       type="tel" 
+                      required
                       placeholder="0812xxxxxxxx"
                       value={editingShelter.contact_phone}
                       onChange={e => setEditingShelter({ ...editingShelter, contact_phone: e.target.value })}
@@ -564,7 +656,7 @@ export default function PoskoManager() {
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, marginBottom: '4px', color: '#334155' }}>
-                      Latitude GPS
+                      Latitude GPS <span style={{ color: '#dc2626' }}>*</span>
                     </label>
                     <input 
                       type="number" 
@@ -577,7 +669,7 @@ export default function PoskoManager() {
                   </div>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, marginBottom: '4px', color: '#334155' }}>
-                      Longitude GPS
+                      Longitude GPS <span style={{ color: '#dc2626' }}>*</span>
                     </label>
                     <input 
                       type="number" 

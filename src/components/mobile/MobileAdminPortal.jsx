@@ -41,14 +41,17 @@ export default function MobileAdminView({ initialTab = 'dashboard' }) {
 
   // Add Posko modal state
   const [showAddPoskoModal, setShowAddPoskoModal] = useState(false)
+  const [addPoskoError, setAddPoskoError] = useState('')
   const [newPosko, setNewPosko] = useState({
     name: '',
     address: '',
     village_id: 3,
+    latitude: '-7.129',
+    longitude: '112.105',
     capacity_total: 200,
     capacity_occupied: 0,
-    contact_person: 'Petugas BPBD',
-    contact_phone: '08111222333',
+    contact_person: '',
+    contact_phone: '',
   })
 
   const fetchAllAdminData = async () => {
@@ -175,31 +178,64 @@ export default function MobileAdminView({ initialTab = 'dashboard' }) {
 
   const handleAddPoskoSubmit = async (e) => {
     e.preventDefault()
+    const name = String(newPosko.name ?? '').trim()
+    const address = String(newPosko.address ?? '').trim()
+    const contactPerson = String(newPosko.contact_person ?? '').trim()
+    const contactPhone = String(newPosko.contact_phone ?? '').trim()
+    const capTotal = Number(newPosko.capacity_total)
+    const capOccupied = Number(newPosko.capacity_occupied)
+    const lat = Number(newPosko.latitude)
+    const lon = Number(newPosko.longitude)
+
+    if (!name || !address || !contactPerson || !contactPhone) {
+      setAddPoskoError('Semua kolom wajib diisi lengkap, tidak boleh ada yang kosong.')
+      return
+    }
+    if (!/^[0-9+\-\s()]{8,20}$/.test(contactPhone)) {
+      setAddPoskoError('Format No. Telepon / WhatsApp tidak valid (minimal 8 digit angka).')
+      return
+    }
+    if (newPosko.capacity_total === '' || Number.isNaN(capTotal) || capTotal < 1) {
+      setAddPoskoError('Kapasitas Total wajib diisi (minimal 1 jiwa).')
+      return
+    }
+    if (newPosko.capacity_occupied === '' || Number.isNaN(capOccupied) || capOccupied < 0 || capOccupied > capTotal) {
+      setAddPoskoError('Terisi Awal wajib diisi (0 sampai Kapasitas Total).')
+      return
+    }
+    if (newPosko.latitude === '' || Number.isNaN(lat) || newPosko.longitude === '' || Number.isNaN(lon)) {
+      setAddPoskoError('Latitude dan Longitude GPS wajib diisi.')
+      return
+    }
+    setAddPoskoError('')
     try {
       await createShelter({
-        name: newPosko.name.trim(),
-        address: newPosko.address.trim(),
+        name,
+        address,
         village_id: Number(newPosko.village_id || 3),
-        latitude: -7.129,
-        longitude: 112.105,
-        capacity_total: Number(newPosko.capacity_total || 200),
-        capacity_occupied: Number(newPosko.capacity_occupied || 0),
-        contact_person: newPosko.contact_person.trim() || 'Petugas BPBD',
-        contact_phone: newPosko.contact_phone.trim() || '08111222333',
+        latitude: lat,
+        longitude: lon,
+        capacity_total: capTotal,
+        capacity_occupied: capOccupied,
+        contact_person: contactPerson,
+        contact_phone: contactPhone,
       })
       setShowAddPoskoModal(false)
+      setAddPoskoError('')
       setNewPosko({
         name: '',
         address: '',
         village_id: 3,
+        latitude: '-7.129',
+        longitude: '112.105',
         capacity_total: 200,
         capacity_occupied: 0,
-        contact_person: 'Petugas BPBD',
-        contact_phone: '08111222333',
+        contact_person: '',
+        contact_phone: '',
       })
       fetchAllAdminData()
     } catch (err) {
-      alert('Gagal menambah posko: ' + (err.message || err))
+      setAddPoskoError('Gagal menambah posko: ' + (err.message || err))
     }
   }
 
@@ -817,13 +853,18 @@ export default function MobileAdminView({ initialTab = 'dashboard' }) {
       {showAddPoskoModal && (
         <div className="m-modal-overlay" onClick={() => setShowAddPoskoModal(false)}>
           <div className="m-modal-sheet" onClick={(e) => e.stopPropagation()}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
               <h3 style={{ margin: 0, fontSize: '1.02rem', fontWeight: 800 }}>Tambah Posko Evakuasi Baru</h3>
-              <button type="button" className="m-icon-btn" onClick={() => setShowAddPoskoModal(false)}>✕</button>
+              <button type="button" className="m-icon-btn" onClick={() => { setShowAddPoskoModal(false); setAddPoskoError(''); }}>✕</button>
             </div>
-            <form onSubmit={handleAddPoskoSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            {addPoskoError && (
+              <div style={{ background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', padding: '8px 10px', borderRadius: '8px', fontSize: '0.76rem', fontWeight: 600, marginBottom: '10px' }}>
+                {addPoskoError}
+              </div>
+            )}
+            <form onSubmit={handleAddPoskoSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
               <div>
-                <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 700, marginBottom: '4px' }}>Nama Posko</label>
+                <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 700, marginBottom: '4px' }}>Nama Posko <span style={{ color: '#dc2626' }}>*</span></label>
                 <input
                   type="text"
                   required
@@ -834,7 +875,7 @@ export default function MobileAdminView({ initialTab = 'dashboard' }) {
                 />
               </div>
               <div>
-                <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 700, marginBottom: '4px' }}>Alamat Lokasi</label>
+                <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 700, marginBottom: '4px' }}>Alamat Lokasi <span style={{ color: '#dc2626' }}>*</span></label>
                 <input
                   type="text"
                   required
@@ -846,9 +887,10 @@ export default function MobileAdminView({ initialTab = 'dashboard' }) {
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 700, marginBottom: '4px' }}>Kapasitas Total</label>
+                  <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 700, marginBottom: '4px' }}>Kapasitas Total <span style={{ color: '#dc2626' }}>*</span></label>
                   <input
                     type="number"
+                    min="1"
                     required
                     value={newPosko.capacity_total}
                     onChange={(e) => setNewPosko({ ...newPosko, capacity_total: e.target.value })}
@@ -856,11 +898,61 @@ export default function MobileAdminView({ initialTab = 'dashboard' }) {
                   />
                 </div>
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 700, marginBottom: '4px' }}>Terisi Awal</label>
+                  <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 700, marginBottom: '4px' }}>Terisi Awal <span style={{ color: '#dc2626' }}>*</span></label>
                   <input
                     type="number"
+                    min="0"
+                    required
                     value={newPosko.capacity_occupied}
                     onChange={(e) => setNewPosko({ ...newPosko, capacity_occupied: e.target.value })}
+                    style={{ width: '100%', height: '42px', padding: '0 12px', borderRadius: '10px', border: '1px solid #dce5eb' }}
+                  />
+                </div>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 700, marginBottom: '4px' }}>Penanggung Jawab (PIC) <span style={{ color: '#dc2626' }}>*</span></label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Nama koordinator posko"
+                    value={newPosko.contact_person}
+                    onChange={(e) => setNewPosko({ ...newPosko, contact_person: e.target.value })}
+                    style={{ width: '100%', height: '42px', padding: '0 12px', borderRadius: '10px', border: '1px solid #dce5eb' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 700, marginBottom: '4px' }}>No. Telepon / WA <span style={{ color: '#dc2626' }}>*</span></label>
+                  <input
+                    type="tel"
+                    required
+                    placeholder="0812xxxxxxxx"
+                    value={newPosko.contact_phone}
+                    onChange={(e) => setNewPosko({ ...newPosko, contact_phone: e.target.value })}
+                    style={{ width: '100%', height: '42px', padding: '0 12px', borderRadius: '10px', border: '1px solid #dce5eb' }}
+                  />
+                </div>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 700, marginBottom: '4px' }}>Latitude GPS <span style={{ color: '#dc2626' }}>*</span></label>
+                  <input
+                    type="number"
+                    step="any"
+                    required
+                    value={newPosko.latitude}
+                    onChange={(e) => setNewPosko({ ...newPosko, latitude: e.target.value })}
+                    style={{ width: '100%', height: '42px', padding: '0 12px', borderRadius: '10px', border: '1px solid #dce5eb' }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.76rem', fontWeight: 700, marginBottom: '4px' }}>Longitude GPS <span style={{ color: '#dc2626' }}>*</span></label>
+                  <input
+                    type="number"
+                    step="any"
+                    required
+                    value={newPosko.longitude}
+                    onChange={(e) => setNewPosko({ ...newPosko, longitude: e.target.value })}
                     style={{ width: '100%', height: '42px', padding: '0 12px', borderRadius: '10px', border: '1px solid #dce5eb' }}
                   />
                 </div>
