@@ -11,9 +11,9 @@ export default function useDashboardRealtime() {
   const [loading, setLoading] = useState(() => !getCachedDashboardSnapshot());
   const [error, setError] = useState(null);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (force = false) => {
     try {
-      const payload = await fetchDashboardSnapshot();
+      const payload = await fetchDashboardSnapshot({ force });
       setData(payload);
       setError(null);
       setLoading(false);

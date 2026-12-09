@@ -1159,7 +1159,7 @@ function AdminHome() {
   const [tickets, setTickets] = useState([])
   const [dashboardSosTab, setDashboardSosTab] = useState('all')
   const [adminToast, setAdminToast] = useState(null)
-  const { data: realtimeData } = useDashboardRealtime()
+  const { data: realtimeData, loading: realtimeLoading, refresh: refreshRealtime } = useDashboardRealtime()
 
   useEffect(() => {
     if (!sidebarOpen) return
@@ -1549,8 +1549,8 @@ function AdminHome() {
               label="RERATA DEBIT SUNGAI"
               value={dischargeVal}
               unit="m³/s"
-              change={isEmergency ? 'Simulasi Banjir Parah' : isSimMode ? 'Simulasi Aktif' : 'Live GloFAS'}
-              danger={isEmergency}
+              change={isSimMode ? (isEmergency ? 'Simulasi Banjir Parah' : 'Simulasi Aktif') : 'Live GloFAS'}
+              danger={isSimMode && isEmergency}
             />
             <Kpi
               icon={
@@ -1564,8 +1564,8 @@ function AdminHome() {
               label="RERATA CURAH HUJAN"
               value={rainVal}
               unit="mm"
-              change={isEmergency ? 'Simulasi Hujan Ekstrem' : isSimMode ? 'Simulasi Aktif' : 'Live Open-Meteo'}
-              danger={isEmergency}
+              change={isSimMode ? (isEmergency ? 'Simulasi Hujan Ekstrem' : 'Simulasi Aktif') : 'Live Open-Meteo'}
+              danger={isSimMode && isEmergency}
             />
             <Kpi
               icon={
@@ -1768,8 +1768,19 @@ function AdminHome() {
             </article>
           </div>
 
-          {/* Tabel Statistik Risiko 25 Desa */}
-          <VillageStatsTable onSelectVillage={() => { window.location.hash = '#radar' }} />
+          {/* Tabel Statistik Risiko 25 Desa — terhubung ke realtimeData yang sama dengan KPI & Peta */}
+          <VillageStatsTable
+            villagesData={realtimeData?.villages || []}
+            loading={realtimeLoading}
+            onRefresh={refreshRealtime}
+            onSelectVillage={(village) => {
+              const name = (village?.displayName || village?.name || '').replace(/^Desa\s+/i, '').trim()
+              if (name && typeof sessionStorage !== 'undefined') {
+                sessionStorage.setItem('sigab_radar_selected_village', name)
+              }
+              window.location.hash = '#radar'
+            }}
+          />
         </div>
       </section>
 

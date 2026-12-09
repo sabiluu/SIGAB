@@ -122,11 +122,11 @@ async function loadVillageMetaMap() {
   return inFlightVillageMeta;
 }
 
-async function loadDirectOpenMeteo() {
-  if (cachedDirectLive && Date.now() - cachedDirectLiveAt < CACHE_TTL_MS) {
+async function loadDirectOpenMeteo(force = false) {
+  if (!force && cachedDirectLive && Date.now() - cachedDirectLiveAt < CACHE_TTL_MS) {
     return cachedDirectLive;
   }
-  if (inFlightDirectLive) return inFlightDirectLive;
+  if (!force && inFlightDirectLive) return inFlightDirectLive;
 
   inFlightDirectLive = Promise.all([
     fetchOpenMeteoWeatherDirect(-7.1282, 112.1039),
@@ -187,7 +187,8 @@ function buildKecamatanSummary(villages) {
   };
 }
 
-export async function hydrateDashboardSnapshot(rawSnapshot) {
+export async function hydrateDashboardSnapshot(rawSnapshot, options = {}) {
+  const force = Boolean(options?.force);
   const base = rawSnapshot || {
     type: 'dashboard_update',
     timestamp: new Date().toISOString(),
@@ -212,7 +213,7 @@ export async function hydrateDashboardSnapshot(rawSnapshot) {
   let directLive = null;
   if (mockDetected) {
     triggerBackgroundBackendSync();
-    directLive = await loadDirectOpenMeteo();
+    directLive = await loadDirectOpenMeteo(force);
   }
 
   const weather = directLive ? directLive.weather : base.weather;
@@ -274,6 +275,7 @@ export async function hydrateDashboardSnapshot(rawSnapshot) {
       current_probability: prob,
       risk_level: risk,
       current_risk_level: risk,
+      last_calculated_at: directLive ? directLive.weather.recorded_at : v.last_calculated_at || null,
     });
   });
 
@@ -295,14 +297,15 @@ export function getCachedDashboardSnapshot() {
   return lastHydratedSnapshot;
 }
 
-export async function fetchDashboardSnapshot() {
+export async function fetchDashboardSnapshot(options = {}) {
+  const force = Boolean(options?.force);
   try {
     const raw = await apiFetch('/dashboard/realtime');
-    return await hydrateDashboardSnapshot(raw);
+    return await hydrateDashboardSnapshot(raw, { force });
   } catch (err) {
     // Jika backend tidak terjangkau, tetap sajikan snapshot live Open-Meteo jika memungkinkan
-    if (lastHydratedSnapshot) return lastHydratedSnapshot;
-    const fallback = await hydrateDashboardSnapshot(null);
+    if (!force && lastHydratedSnapshot) return lastHydratedSnapshot;
+    const fallback = await hydrateDashboardSnapshot(null, { force });
     if (fallback?.discharge || fallback?.villages?.length > 0) {
       return fallback;
     }

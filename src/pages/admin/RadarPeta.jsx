@@ -13,9 +13,28 @@ function describeElevation(elev) {
   return 'Dataran Tinggi'
 }
 
+function formatRiskLabel(level) {
+  const l = (level || 'rendah').toLowerCase()
+  if (l === 'awas' || l === 'sangat tinggi') return 'AWAS'
+  if (l === 'tinggi' || l === 'siaga') return 'SIAGA'
+  if (l === 'sedang' || l === 'waspada') return 'WASPADA'
+  return 'AMAN'
+}
+
 export default function RadarPeta() {
   const { data } = useDashboardRealtime()
-  const [selectedVillageName, setSelectedVillageName] = useState('Pucangarum')
+  const [selectedVillageName, setSelectedVillageName] = useState(() => {
+    try {
+      const saved = sessionStorage.getItem('sigab_radar_selected_village')
+      if (saved) {
+        sessionStorage.removeItem('sigab_radar_selected_village')
+        return saved
+      }
+    } catch {
+      // ignore
+    }
+    return 'Pucangarum'
+  })
   const [villageTemp, setVillageTemp] = useState(null)
   const tempCacheRef = useRef(new Map())
 
@@ -241,7 +260,7 @@ export default function RadarPeta() {
             <small>DESA TERPILIH (KLIK PETA / DAFTAR)</small>
             <h2>Desa {currentVillage.name.replace(/^Desa\s+/i, '')}</h2>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-              <span className={riskBadgeClass}>{currentVillage.risk_level.toUpperCase()}</span>
+              <span className={riskBadgeClass}>{formatRiskLabel(currentVillage.risk_level)}</span>
               {currentVillage.history_score != null && (
                 <small style={{ color: '#64748b', fontSize: '0.72rem' }}>
                   Skor Histori Banjir: <b>{Math.round(currentVillage.history_score)}/100</b>
@@ -323,7 +342,7 @@ export default function RadarPeta() {
                         {v.name.replace(/^Desa\s+/i, '')}
                       </span>
                       <strong style={{ color: itemRiskColor }}>
-                        {Math.round(v.probability)}% ({v.risk_level.toUpperCase()})
+                        {Math.round(v.probability)}% ({formatRiskLabel(v.risk_level)})
                       </strong>
                     </li>
                   )

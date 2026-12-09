@@ -1,45 +1,62 @@
 import { useState, useEffect, useMemo } from 'react'
-import { getVillages } from '../../services/floodService'
+import useDashboardRealtime from '../../hooks/useDashboardRealtime'
+import { normalizeVillageKey } from '../../services/dashboardService'
 
-export default function VillageStatsTable({ onSelectVillage }) {
-  const [villages, setVillages] = useState([])
-  const [loading, setLoading] = useState(true)
+export default function VillageStatsTable({ onSelectVillage, villagesData = null, loading: parentLoading = null, onRefresh = null }) {
+  const { data: realtimeData, loading: hookLoading, refresh: hookRefresh } = useDashboardRealtime()
+  const [refreshing, setRefreshing] = useState(false)
   const [search, setSearch] = useState('')
   const [filterRisk, setFilterRisk] = useState('all')
   const [sortBy, setSortBy] = useState('prob_desc')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
 
-  const fetchVillagesData = () => {
-    setLoading(true)
-    getVillages()
-      .then((data) => {
-        if (Array.isArray(data)) {
-          // Pastikan deduplikasi nama desa (tepat 25 desa unik Kecamatan Baureno)
-          const unique = []
-          const seen = new Set()
-          for (const item of data) {
-            const clean = (item.name || '').replace(/^Desa\s+/i, '').trim().toLowerCase()
-            if (!seen.has(clean)) {
-              seen.add(clean)
-              unique.push({
-                ...item,
-                displayName: (item.name || '').replace(/^Desa\s+/i, '').trim()
-              })
-            }
-          }
-          setVillages(unique)
-        }
-      })
-      .catch((err) => {
-        console.error('Error fetching villages stats:', err)
-      })
-      .finally(() => setLoading(false))
-  }
+  const rawList = Array.isArray(villagesData) && villagesData.length > 0
+    ? villagesData
+    : (realtimeData?.villages || [])
 
-  useEffect(() => {
-    fetchVillagesData()
-  }, [])
+  const villages = useMemo(() => {
+    const unique = []
+    const seen = new Set()
+    for (const item of rawList) {
+      const key = normalizeVillageKey(item.cleanName || item.name)
+      if (!key || seen.has(key)) continue
+      seen.add(key)
+      const displayName = (item.name || key).replace(/^Desa\s+/i, '').trim()
+      const prob = item.current_probability != null
+        ? Number(item.current_probability)
+        : Number(item.probability || 0)
+      const risk = (
+        item.current_risk_level ||
+        item.risk_level ||
+        (prob >= 76 ? 'awas' : prob >= 51 ? 'tinggi' : prob >= 25 ? 'sedang' : 'rendah')
+      ).toLowerCase()
+      unique.push({
+        ...item,
+        displayName: displayName.charAt(0).toUpperCase() + displayName.slice(1),
+        current_probability: prob,
+        probability: prob,
+        current_risk_level: risk,
+        risk_level: risk,
+      })
+    }
+    return unique
+  }, [rawList])
+
+  const loading = refreshing || (villages.length === 0 && (parentLoading != null ? parentLoading : hookLoading))
+
+  const fetchVillagesData = async () => {
+    setRefreshing(true)
+    try {
+      if (onRefresh) {
+        await onRefresh(true)
+      } else {
+        await hookRefresh(true)
+      }
+    } finally {
+      setRefreshing(false)
+    }
+  }
 
   // Reset page when filtering or searching
   useEffect(() => {
@@ -108,15 +125,14 @@ export default function VillageStatsTable({ onSelectVillage }) {
   }
 
   const getProbColor = (prob) => {
-    if (prob >= 75) return '#dc2626'
-    if (prob >= 50) return '#ea580c'
+    if (prob >= 76) return '#dc2626'
+    if (prob >= 51) return '#ea580c'
     if (prob >= 25) return '#d97706'
     return '#059669'
   }
 
   const formatProb = (prob) => {
-    const val = Number(prob || 0)
-    return val <= 1 && val > 0 ? Math.round(val * 100) : Math.round(val)
+    return Math.round(Number(prob || 0))
   }
 
   const formatLastCalculated = (dateStr) => {
@@ -562,13 +578,13 @@ export default function VillageStatsTable({ onSelectVillage }) {
                     </td>
                     <td>
                       <span style={{ fontWeight: 600 }}>
-                        {village.elevation_index ? Number(village.elevation_index).toFixed(1) : '18.0'}
+                        {village.elevation_index != null ? Number(village.elevation_index).toFixed(1) : '—'}
                       </span>{' '}
                       <small style={{ color: '#64748b' }}>mdpl</small>
                     </td>
                     <td>
                       <span style={{ color: '#475569', fontWeight: 600 }}>
-                        {village.history_score ? Number(village.history_score).toFixed(2) : '0.50'}
+                        {village.history_score != null ? Math.round(Number(village.history_score)) : '—'}
                       </span>
                     </td>
                     <td>
