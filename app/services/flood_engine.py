@@ -5,6 +5,7 @@ menghitung probabilitas per desa (25 desa), mengklasifikasikan level risiko,
 dan mencatatnya ke database.
 """
 
+import asyncio
 from datetime import datetime
 from typing import Dict, Any, List
 from sqlalchemy.orm import Session
@@ -52,9 +53,11 @@ async def assess_and_update_flood_risks(db: Session) -> Dict[str, Any]:
     """
     now = datetime.now()
 
-    # 1. Tarik data eksternal
-    weather = await fetch_rainfall()
-    discharge = await fetch_river_discharge()
+    # 1. Tarik data eksternal secara paralel agar sinkronisasi lebih cepat & andal
+    weather, discharge = await asyncio.gather(
+        fetch_rainfall(),
+        fetch_river_discharge(),
+    )
 
     # 2. Simpan log data eksternal
     weather_log = WeatherDataLog(

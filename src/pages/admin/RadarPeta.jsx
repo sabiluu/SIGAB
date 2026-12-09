@@ -1,69 +1,259 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import AdminLayout from '../../components/admin/AdminLayout'
 import RiskMap from '../../components/RiskMap'
 import useDashboardRealtime from '../../hooks/useDashboardRealtime'
+import { getVillages, syncFloodRealtime, getDirectVillageWeather } from '../../services/floodService'
+
+function normalizeVillageKey(name) {
+  const clean = (name || '').replace(/^Desa\s+/i, '').trim().toLowerCase()
+  if (clean === 'kadungrejo') return 'kedungrejo'
+  return clean
+}
+
+function formatSourceTag(source, liveLabel) {
+  if (!source || source === 'unknown') return liveLabel
+  if (source === 'simulation') return 'Simulasi'
+  if (source.startsWith('mock')) return 'Data Cadangan'
+  return liveLabel
+}
+
+function describeElevation(elev) {
+  if (elev == null || Number.isNaN(Number(elev))) return 'Topografi Desa'
+  const val = Number(elev)
+  if (val < 15) return 'Dataran Rendah (Rawan)'
+  if (val < 24) return 'Dataran Sedang'
+  return 'Dataran Tinggi'
+}
 
 export default function RadarPeta() {
-  const { data } = useDashboardRealtime()
+  const { data, refresh } = useDashboardRealtime()
   const [selectedVillageName, setSelectedVillageName] = useState('Pucangarum')
-  const [selectedVillageObj, setSelectedVillageObj] = useState(null)
+  const [villageMetaByKey, setVillageMetaByKey] = useState({})
+  const [villageWeather, setVillageWeather] = useState(null)
+  const [syncing, setSyncing] = useState(false)
+  const [syncFeedback, setSyncFeedback] = useState(null)
+  const weatherCacheRef = useRef(new Map())
 
-  const rawVillages = data?.villages || []
+  // Muat metadata lengkap 25 desa (/villages) sebagai jaminan elevation_index & history_score selalu tersedia
+  useEffect(() => {
+    let active = true
+    getVillages()
+      .then((list) => {
+        if (!active || !Array.isArray(list)) return
+        const meta = {}
+        list.forEach((v) => {
+          const key = normalizeVillageKey(v.name)
+          if (key && !meta[key]) {
+            meta[key] = {
+              id: v.id,
+              name: (v.name || '').replace(/^Desa\s+/i, '').trim(),
+              latitude: v.latitude != null ? Number(v.latitude) : null,
+              longitude: v.longitude != null ? Number(v.longitude) : null,
+              elevation_index: v.elevation_index != null ? Number(v.elevation_index) : null,
+              history_score: v.history_score != null ? Number(v.history_score) : null,
+              current_probability: v.current_probability != null ? Number(v.current_probability) : null,
+              current_risk_level: v.current_risk_level || null,
+            }
+          }
+        })
+        setVillageMetaByKey(meta)
+      })
+      .catch(() => {
+        // Tetap gunakan data dari /dashboard/realtime jika /villages gagal
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
-  // Normalisasi dan pastikan 25 desa unik tanpa duplikasi
-  const villagesMap = new Map()
-  rawVillages.forEach(v => {
-    const clean = (v.name || '').replace(/^Desa\s+/i, '').trim().toLowerCase()
-    if (!villagesMap.has(clean)) {
+  // Normalisasi dan gabungkan data realtime + metadata 25 desa unik tanpa duplikasi
+  const villages = useMemo(() => {
+    const rawVillages = data?.villages || []
+    const villagesMap = new Map()
+
+    rawVillages.forEach((v) => {
+      const key = normalizeVillageKey(v.name)
+      if (!key || villagesMap.has(key)) return
+      const meta = villageMetaByKey[key] || {}
+      const displayName = (v.name || meta.name || key).replace(/^Desa\s+/i, '').trim()
       const prob = v.current_probability != null ? Number(v.current_probability) : Number(v.probability || 0)
-      const risk = (v.current_risk_level || v.risk_level || (prob >= 76 ? 'awas' : (prob >= 51 ? 'tinggi' : (prob >= 25 ? 'sedang' : 'rendah')))).toLowerCase()
-      villagesMap.set(clean, {
+      const risk = (
+        v.current_risk_level ||
+        v.risk_level ||
+        (prob >= 76 ? 'awas' : prob >= 51 ? 'tinggi' : prob >= 25 ? 'sedang' : 'rendah')
+      ).toLowerCase()
+      const elevRaw = v.elevation_index != null ? v.elevation_index : meta.elevation_index
+      const histRaw = v.history_score != null ? v.history_score : meta.history_score
+
+      villagesMap.set(key, {
+        ...meta,
         ...v,
-        name: clean.charAt(0).toUpperCase() + clean.slice(1),
-        cleanName: clean,
+        name: displayName.charAt(0).toUpperCase() + displayName.slice(1),
+        cleanName: key,
+        latitude: v.latitude != null ? Number(v.latitude) : meta.latitude,
+        longitude: v.longitude != null ? Number(v.longitude) : meta.longitude,
+        elevation_index: elevRaw != null ? Number(elevRaw) : null,
+        history_score: histRaw != null ? Number(histRaw) : null,
         probability: prob,
-        risk_level: risk
+        risk_level: risk,
+      })
+    })
+
+    // Fallback jika /dashboard/realtime belum selesai tetapi /villages sudah tersedia
+    if (villagesMap.size === 0) {
+      Object.entries(villageMetaByKey).forEach(([key, meta]) => {
+        const prob = meta.current_probability != null ? Number(meta.current_probability) : 0
+        const risk = (
+          meta.current_risk_level ||
+          (prob >= 76 ? 'awas' : prob >= 51 ? 'tinggi' : prob >= 25 ? 'sedang' : 'rendah')
+        ).toLowerCase()
+        const displayName = meta.name || key
+        villagesMap.set(key, {
+          ...meta,
+          name: displayName.charAt(0).toUpperCase() + displayName.slice(1),
+          cleanName: key,
+          probability: prob,
+          risk_level: risk,
+        })
       })
     }
-  })
-  const villages = Array.from(villagesMap.values())
-  const sortedPriority = [...villages].sort((a, b) => b.probability - a.probability).slice(0, 6)
 
-  const cleanSelected = (selectedVillageName || '').replace(/^Desa\s+/i, '').trim().toLowerCase()
-  const currentVillage = selectedVillageObj || villages.find(v => {
-    const cName = (v.cleanName || v.name || '').replace(/^Desa\s+/i, '').trim().toLowerCase()
-    return cName === cleanSelected || cName.includes(cleanSelected) || cleanSelected.includes(cName)
-  }) || villages[0] || {
-    name: 'Pucangarum',
-    risk_level: 'sedang',
-    probability: 32,
-    elevation_index: 9
-  }
+    return Array.from(villagesMap.values())
+  }, [data?.villages, villageMetaByKey])
 
-  const dischargeVal = data?.discharge?.discharge_m3s 
-    ? Math.round(data.discharge.discharge_m3s).toLocaleString('id-ID')
-    : '1'
+  const sortedPriority = useMemo(
+    () => [...villages].sort((a, b) => b.probability - a.probability).slice(0, 6),
+    [villages]
+  )
 
-  const rainVal = data?.weather?.precipitation_mm ?? 0
+  const cleanSelected = normalizeVillageKey(selectedVillageName)
+  const currentVillage = useMemo(() => {
+    return (
+      villages.find((v) => {
+        const key = normalizeVillageKey(v.cleanName || v.name)
+        return key === cleanSelected || key.includes(cleanSelected) || cleanSelected.includes(key)
+      }) ||
+      villages[0] || {
+        name: selectedVillageName || 'Pucangarum',
+        cleanName: cleanSelected || 'pucangarum',
+        risk_level: 'sedang',
+        probability: 0,
+        elevation_index: null,
+        history_score: null,
+        latitude: -7.0929,
+        longitude: 112.0766,
+      }
+    )
+  }, [villages, cleanSelected, selectedVillageName])
+
+  const weatherSource = data?.weather?.api_source || null
+  const dischargeSource = data?.discharge?.api_source || null
+  const isSimulationMode = weatherSource === 'simulation' || dischargeSource === 'simulation'
+  const isMockFallback =
+    (weatherSource && weatherSource.startsWith('mock')) ||
+    (dischargeSource && dischargeSource.startsWith('mock')) ||
+    (!weatherSource &&
+      Number(data?.discharge?.discharge_m3s) === 1250 &&
+      Number(data?.weather?.precipitation_mm) === 18.5)
+
+  // Ambil cuaca live per koordinat desa terpilih saat mode live aktif (bukan simulasi / cadangan mock)
+  useEffect(() => {
+    if (isSimulationMode || isMockFallback) {
+      setVillageWeather(null)
+      return
+    }
+    const lat = Number(currentVillage?.latitude)
+    const lon = Number(currentVillage?.longitude)
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+      setVillageWeather(null)
+      return
+    }
+
+    const cacheKey = `${currentVillage.cleanName}:${lat.toFixed(4)},${lon.toFixed(4)}`
+    const cached = weatherCacheRef.current.get(cacheKey)
+    if (cached && Date.now() - cached.fetchedAt < 5 * 60 * 1000) {
+      setVillageWeather(cached.payload)
+      return
+    }
+
+    let cancelled = false
+    getDirectVillageWeather(lat, lon)
+      .then((res) => {
+        if (cancelled || !res) return
+        if (res.api_source && String(res.api_source).startsWith('mock')) {
+          setVillageWeather(null)
+          return
+        }
+        weatherCacheRef.current.set(cacheKey, { payload: res, fetchedAt: Date.now() })
+        setVillageWeather(res)
+      })
+      .catch(() => {
+        if (!cancelled) setVillageWeather(null)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [currentVillage?.cleanName, currentVillage?.latitude, currentVillage?.longitude, isSimulationMode, isMockFallback])
+
+  const dischargeVal =
+    data?.discharge?.discharge_m3s != null
+      ? Math.round(Number(data.discharge.discharge_m3s)).toLocaleString('id-ID')
+      : '—'
+
+  const activeRainRaw =
+    !isSimulationMode && !isMockFallback && villageWeather?.precipitation_mm != null
+      ? Number(villageWeather.precipitation_mm)
+      : data?.weather?.precipitation_mm != null
+        ? Number(data.weather.precipitation_mm)
+        : null
+
+  const rainVal = activeRainRaw != null ? Number(activeRainRaw.toFixed(1)) : '—'
+
+  const dischargeSublabel = `Bengawan Solo • ${formatSourceTag(
+    isMockFallback ? 'mock-local-flood' : dischargeSource,
+    'Live GloFAS'
+  )}`
+
+  const rainSublabel = isSimulationMode
+    ? 'Kec. Baureno • Simulasi'
+    : isMockFallback
+      ? 'Kec. Baureno • Data Cadangan'
+      : villageWeather
+        ? `Desa ${currentVillage.name.replace(/^Desa\s+/i, '')} • ${Number(villageWeather.temperature_c || 0).toFixed(1)}°C`
+        : `Kec. Baureno • ${formatSourceTag(weatherSource, 'Live Open-Meteo')}`
 
   const handleSelectVillage = (villageObj) => {
     if (villageObj && villageObj.name) {
       const cName = villageObj.name.replace(/^Desa\s+/i, '').trim()
       setSelectedVillageName(cName)
-      
-      const foundInApi = villages.find(v => 
-        (v.cleanName || v.name || '').toLowerCase() === cName.toLowerCase()
-      )
-      if (foundInApi) {
-        setSelectedVillageObj(foundInApi)
-      } else {
-        setSelectedVillageObj({
-          name: cName,
-          probability: villageObj.prob ?? villageObj.probability ?? 0,
-          risk_level: villageObj.status ?? villageObj.risk_level ?? 'rendah',
-          elevation_index: villageObj.elevation_index ?? 18
-        })
-      }
+    }
+  }
+
+  const handleManualSync = async () => {
+    if (syncing) return
+    setSyncing(true)
+    setSyncFeedback(null)
+    try {
+      const res = await syncFloodRealtime()
+      weatherCacheRef.current.clear()
+      await refresh()
+      const wSrc = res?.weather?.api_source || ''
+      const dSrc = res?.discharge?.api_source || ''
+      const usedMock = wSrc.startsWith('mock') || dSrc.startsWith('mock')
+      setSyncFeedback({
+        type: usedMock ? 'warn' : 'ok',
+        text: usedMock
+          ? 'Open-Meteo sedang tidak terjangkau; server memakai data cadangan.'
+          : 'Data Open-Meteo Weather & Flood berhasil disinkronkan untuk 25 desa.',
+      })
+    } catch (err) {
+      setSyncFeedback({
+        type: 'warn',
+        text: err?.message || 'Gagal menyinkronkan data API. Pastikan sesi admin aktif.',
+      })
+    } finally {
+      setSyncing(false)
     }
   }
 
@@ -74,8 +264,18 @@ export default function RadarPeta() {
     sedang: 'badge-waspada',
     waspada: 'badge-waspada',
     rendah: 'badge-aman',
-    aman: 'badge-aman'
+    aman: 'badge-aman',
   }[currentVillage.risk_level] || 'badge-aman'
+
+  const dangerBorderColor = {
+    awas: '#dc2626',
+    tinggi: '#ea580c',
+    siaga: '#ea580c',
+    sedang: '#ca8a04',
+    waspada: '#ca8a04',
+    rendah: '#059669',
+    aman: '#059669',
+  }[currentVillage.risk_level] || '#059669'
 
   return (
     <AdminLayout activeMenu="radar">
@@ -85,11 +285,53 @@ export default function RadarPeta() {
           <p>Pemantauan debit Sungai Bengawan Solo & risiko banjir 25 desa di Kecamatan Baureno.</p>
         </div>
         <div className="layer-pills">
+          <button
+            type="button"
+            onClick={handleManualSync}
+            disabled={syncing}
+            title="Tarik data terbaru dari Open-Meteo Weather & Flood API"
+            style={{
+              background: isMockFallback ? '#fef3c7' : '#ffffff',
+              color: isMockFallback ? '#92400e' : '#0f766e',
+              borderColor: isMockFallback ? '#f59e0b' : '#99f6e4',
+              fontWeight: 600,
+              opacity: syncing ? 0.7 : 1,
+            }}
+          >
+            {syncing ? 'Menyinkronkan...' : 'Sinkronkan API'}
+          </button>
           <button className="active">Risiko Banjir</button>
           <button onClick={() => window.location.hash = '#posko'}>Posko Evakuasi</button>
           <button onClick={() => window.location.hash = '#sos'}>Antrian SOS</button>
         </div>
       </div>
+
+      {syncFeedback && (
+        <div
+          style={{
+            marginBottom: '14px',
+            padding: '10px 14px',
+            borderRadius: '10px',
+            fontSize: '0.82rem',
+            fontWeight: 500,
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            background: syncFeedback.type === 'ok' ? '#ecfdf5' : '#fffbeb',
+            color: syncFeedback.type === 'ok' ? '#065f46' : '#92400e',
+            border: `1px solid ${syncFeedback.type === 'ok' ? '#a7f3d0' : '#fde68a'}`,
+          }}
+        >
+          <span>{syncFeedback.text}</span>
+          <button
+            type="button"
+            onClick={() => setSyncFeedback(null)}
+            style={{ background: 'none', border: 'none', cursor: 'pointer', fontWeight: 700, color: 'inherit' }}
+          >
+            ×
+          </button>
+        </div>
+      )}
 
       <div className="admin-main-grid">
         <div className="portal-card" style={{ 
@@ -158,28 +400,52 @@ export default function RadarPeta() {
           </div>
         </div>
         <aside className="radar-detail-panel">
-          <div className="portal-card danger-card">
+          <div className="portal-card danger-card" style={{ borderLeftColor: dangerBorderColor }}>
             <small>DESA TERPILIH (KLIK PETA / DAFTAR)</small>
             <h2>Desa {currentVillage.name.replace(/^Desa\s+/i, '')}</h2>
-            <span className={riskBadgeClass}>{currentVillage.risk_level.toUpperCase()}</span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+              <span className={riskBadgeClass}>{currentVillage.risk_level.toUpperCase()}</span>
+              {currentVillage.history_score != null && (
+                <small style={{ color: '#64748b', fontSize: '0.72rem' }}>
+                  Skor Histori Banjir: <b>{Math.round(currentVillage.history_score)}/100</b>
+                </small>
+              )}
+            </div>
           </div>
 
           <div className="metrics-2x2">
             <div className="portal-card metric-box">
               <small>PROBABILITAS</small>
               <strong>{Math.round(currentVillage.probability)} <small>%</small></strong>
+              <small style={{ fontSize: '0.68rem', color: '#64748b', marginTop: '2px' }}>
+                Kalkulasi Risiko Desa
+              </small>
             </div>
             <div className="portal-card metric-box">
               <small>DEBIT SUNGAI</small>
               <strong>{dischargeVal} <small>m³/s</small></strong>
+              <small style={{ fontSize: '0.68rem', color: isMockFallback ? '#b45309' : '#64748b', marginTop: '2px' }}>
+                {dischargeSublabel}
+              </small>
             </div>
             <div className="portal-card metric-box">
               <small>CURAH HUJAN</small>
               <strong>{rainVal} <small>mm</small></strong>
+              <small style={{ fontSize: '0.68rem', color: isMockFallback ? '#b45309' : '#64748b', marginTop: '2px' }}>
+                {rainSublabel}
+              </small>
             </div>
             <div className="portal-card metric-box">
               <small>ELEVASI TANAH</small>
-              <strong>{currentVillage.elevation_index ? Number(currentVillage.elevation_index).toFixed(1) : '18'} <small>mdpl</small></strong>
+              <strong>
+                {currentVillage.elevation_index != null
+                  ? Number(currentVillage.elevation_index).toFixed(1)
+                  : '—'}{' '}
+                <small>mdpl</small>
+              </strong>
+              <small style={{ fontSize: '0.68rem', color: '#64748b', marginTop: '2px' }}>
+                {describeElevation(currentVillage.elevation_index)}
+              </small>
             </div>
           </div>
 
@@ -190,7 +456,7 @@ export default function RadarPeta() {
             ) : (
               <ul>
                 {sortedPriority.map((v) => {
-                  const isItemActive = cleanSelected === (v.cleanName || v.name || '').toLowerCase()
+                  const isItemActive = cleanSelected === normalizeVillageKey(v.cleanName || v.name)
                   const itemRiskColor = v.risk_level === 'awas' 
                     ? '#dc2626' 
                     : (v.risk_level === 'tinggi' || v.risk_level === 'siaga' 
@@ -204,7 +470,6 @@ export default function RadarPeta() {
                       onClick={() => {
                         const c = v.name.replace(/^Desa\s+/i, '')
                         setSelectedVillageName(c)
-                        setSelectedVillageObj(v)
                       }}
                       style={{ 
                         cursor: 'pointer', 

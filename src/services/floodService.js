@@ -20,6 +20,18 @@ export async function getFloodHistory(villageId) {
   return apiFetch(`/flood/history/${villageId}`);
 }
 
+export async function syncFloodRealtime() {
+  return apiFetch('/flood/sync', { method: 'POST', timeout: 30000 });
+}
+
+export async function getDirectVillageWeather(lat, lon) {
+  const query = new URLSearchParams({
+    lat: String(lat),
+    lon: String(lon),
+  });
+  return apiFetch(`/flood/weather/external?${query.toString()}`, { timeout: 15000 });
+}
+
 export async function getFloodIncidents(params = {}) {
   const query = new URLSearchParams();
   if (params.category && params.category !== 'semua') query.append('category', params.category);

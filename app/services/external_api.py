@@ -4,6 +4,7 @@ Menyediakan pengambilan data cuaca, debit air sungai, dan kalkulasi rute evakuas
 dengan dukungan fallback offline (mock JSON) otomatis.
 """
 
+import asyncio
 import json
 import logging
 import math
@@ -76,44 +77,51 @@ async def fetch_rainfall(lat: float = -7.1282, lon: float = 112.1039) -> Dict[st
         "forecast_days": 1
     }
 
-    try:
-        async with httpx.AsyncClient(timeout=settings.EXTERNAL_API_TIMEOUT_SECONDS) as client:
-            response = await client.get(url, params=params)
-            response.raise_for_status()
-            data = response.json()
+    timeout_sec = max(float(settings.EXTERNAL_API_TIMEOUT_SECONDS), 12.0)
+    last_error = None
+    for attempt in range(2):
+        try:
+            async with httpx.AsyncClient(timeout=timeout_sec) as client:
+                response = await client.get(url, params=params)
+                response.raise_for_status()
+                data = response.json()
 
-            current = data.get("current", {})
-            hourly = data.get("hourly", {})
-            hourly_precip: List[float] = hourly.get("precipitation", [])
+                current = data.get("current", {})
+                hourly = data.get("hourly", {})
+                hourly_precip: List[float] = hourly.get("precipitation", [])
 
-            # Hitung akumulasi hujan 6 jam dan 12 jam terakhir
-            precip_now = float(current.get("precipitation") or 0.0)
-            accum_6h = round(sum(hourly_precip[:6]), 2) if len(hourly_precip) >= 6 else round(precip_now * 4, 2)
-            accum_12h = round(sum(hourly_precip[:12]), 2) if len(hourly_precip) >= 12 else round(precip_now * 8, 2)
+                # Hitung akumulasi hujan 6 jam dan 12 jam terakhir
+                precip_now = float(current.get("precipitation") or 0.0)
+                accum_6h = round(sum(hourly_precip[:6]), 2) if len(hourly_precip) >= 6 else round(precip_now * 4, 2)
+                accum_12h = round(sum(hourly_precip[:12]), 2) if len(hourly_precip) >= 12 else round(precip_now * 8, 2)
 
-            return {
-                "precipitation_mm": precip_now,
-                "accumulated_6h": accum_6h,
-                "accumulated_12h": accum_12h,
-                "temperature_c": float(current.get("temperature_2m") or 28.0),
-                "wind_speed_kmh": float(current.get("wind_speed_10m") or 12.0),
-                "api_source": "open-meteo-weather",
-                "latitude": lat,
-                "longitude": lon,
-            }
-    except Exception as e:
-        logger.warning(f"Open-Meteo Weather API error ({e}), menggunakan mock fallback.")
-        mock = _load_mock_file().get("weather", {})
-        return {
-            "precipitation_mm": float(mock.get("precipitation_mm", 15.0)),
-            "accumulated_6h": float(mock.get("accumulated_6h", 35.0)),
-            "accumulated_12h": float(mock.get("accumulated_12h", 60.0)),
-            "temperature_c": float(mock.get("temperature_c", 28.0)),
-            "wind_speed_kmh": float(mock.get("wind_speed_kmh", 12.0)),
-            "api_source": "mock-local-weather",
-            "latitude": lat,
-            "longitude": lon,
-        }
+                return {
+                    "precipitation_mm": precip_now,
+                    "accumulated_6h": accum_6h,
+                    "accumulated_12h": accum_12h,
+                    "temperature_c": float(current.get("temperature_2m") or 28.0),
+                    "wind_speed_kmh": float(current.get("wind_speed_10m") or 12.0),
+                    "api_source": "open-meteo-weather",
+                    "latitude": lat,
+                    "longitude": lon,
+                }
+        except Exception as e:
+            last_error = e
+            if attempt == 0:
+                await asyncio.sleep(0.8)
+
+    logger.warning(f"Open-Meteo Weather API error ({last_error}), menggunakan mock fallback.")
+    mock = _load_mock_file().get("weather", {})
+    return {
+        "precipitation_mm": float(mock.get("precipitation_mm", 15.0)),
+        "accumulated_6h": float(mock.get("accumulated_6h", 35.0)),
+        "accumulated_12h": float(mock.get("accumulated_12h", 60.0)),
+        "temperature_c": float(mock.get("temperature_c", 28.0)),
+        "wind_speed_kmh": float(mock.get("wind_speed_kmh", 12.0)),
+        "api_source": "mock-local-weather",
+        "latitude": lat,
+        "longitude": lon,
+    }
 
 
 async def fetch_river_discharge(lat: float = -7.1200, lon: float = 112.0800) -> Dict[str, Any]:
@@ -129,35 +137,43 @@ async def fetch_river_discharge(lat: float = -7.1200, lon: float = 112.0800) -> 
         "forecast_days": 8
     }
 
-    try:
-        async with httpx.AsyncClient(timeout=settings.EXTERNAL_API_TIMEOUT_SECONDS) as client:
-            response = await client.get(url, params=params)
-            response.raise_for_status()
-            data = response.json()
+    timeout_sec = max(float(settings.EXTERNAL_API_TIMEOUT_SECONDS), 12.0)
+    last_error = None
+    for attempt in range(2):
+        try:
+            async with httpx.AsyncClient(timeout=timeout_sec) as client:
+                response = await client.get(url, params=params)
+                response.raise_for_status()
+                data = response.json()
 
-            daily = data.get("daily", {})
-            discharges = daily.get("river_discharge", [])
+                daily = data.get("daily", {})
+                discharges = daily.get("river_discharge", [])
 
-            # Filter out None values jika ada
-            clean_discharges = [d for d in discharges if d is not None]
+                # Filter out None values jika ada
+                clean_discharges = [d for d in discharges if d is not None]
 
-            if clean_discharges:
-                current_discharge = float(clean_discharges[0])
-                f1 = float(clean_discharges[1]) if len(clean_discharges) > 1 else current_discharge
-                f3 = float(clean_discharges[3]) if len(clean_discharges) > 3 else current_discharge
-                f7 = float(clean_discharges[7]) if len(clean_discharges) > 7 else current_discharge
+                if clean_discharges:
+                    current_discharge = float(clean_discharges[0])
+                    f1 = float(clean_discharges[1]) if len(clean_discharges) > 1 else current_discharge
+                    f3 = float(clean_discharges[3]) if len(clean_discharges) > 3 else current_discharge
+                    f7 = float(clean_discharges[7]) if len(clean_discharges) > 7 else current_discharge
 
-                return {
-                    "discharge_m3s": current_discharge,
-                    "forecast_1d": f1,
-                    "forecast_3d": f3,
-                    "forecast_7d": f7,
-                    "api_source": "open-meteo-flood",
-                    "latitude": lat,
-                    "longitude": lon,
-                }
-    except Exception as e:
-        logger.warning(f"Open-Meteo Flood API error ({e}), menggunakan mock fallback.")
+                    return {
+                        "discharge_m3s": current_discharge,
+                        "forecast_1d": f1,
+                        "forecast_3d": f3,
+                        "forecast_7d": f7,
+                        "api_source": "open-meteo-flood",
+                        "latitude": lat,
+                        "longitude": lon,
+                    }
+        except Exception as e:
+            last_error = e
+            if attempt == 0:
+                await asyncio.sleep(0.8)
+
+    if last_error:
+        logger.warning(f"Open-Meteo Flood API error ({last_error}), menggunakan mock fallback.")
 
     # Fallback jika data kosong atau API gagal
     mock = _load_mock_file().get("river_discharge", {})

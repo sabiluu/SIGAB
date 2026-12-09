@@ -24,6 +24,7 @@ def build_dashboard_snapshot(db: Session) -> dict:
             "accumulated_12h": float(weather_log.accumulated_12h or 0),
             "temperature_c": float(weather_log.temperature_c or 28),
             "wind_speed_kmh": float(weather_log.wind_speed_kmh or 8),
+            "api_source": weather_log.api_source or "unknown",
             "recorded_at": str(weather_log.recorded_at),
         }
 
@@ -40,6 +41,7 @@ def build_dashboard_snapshot(db: Session) -> dict:
             "forecast_1d": float(discharge_log.forecast_1d or 0),
             "forecast_3d": float(discharge_log.forecast_3d or 0),
             "forecast_7d": float(discharge_log.forecast_7d or 0),
+            "api_source": discharge_log.api_source or "unknown",
             "recorded_at": str(discharge_log.recorded_at),
         }
 
@@ -52,6 +54,8 @@ def build_dashboard_snapshot(db: Session) -> dict:
             "name": v.name,
             "latitude": float(v.latitude),
             "longitude": float(v.longitude),
+            "elevation_index": float(v.elevation_index) if v.elevation_index is not None else None,
+            "history_score": float(v.history_score) if v.history_score is not None else None,
             "probability": float(v.current_probability or 0),
             "risk_level": v.current_risk_level or "rendah",
             "last_calculated_at": str(v.last_calculated_at) if v.last_calculated_at else None,

@@ -37,6 +37,8 @@ from ..schemas.flood_incident import (
 
 from ..services.flood_engine import assess_and_update_flood_risks
 from ..services.external_api import fetch_rainfall, fetch_river_discharge
+from ..services.dashboard_builder import build_dashboard_snapshot
+from ..services.ws_manager import ws_manager
 from ..services.flood_archive_service import (
     format_incident_response,
     compute_archive_stats,
@@ -85,6 +87,11 @@ async def sync_and_calculate_flood(
     menjalankan kalkulasi ulang probabilitas banjir untuk seluruh 25 desa.
     """
     result = await assess_and_update_flood_risks(db)
+    try:
+        snapshot = build_dashboard_snapshot(db)
+        await ws_manager.broadcast("dashboard", snapshot)
+    except Exception:
+        pass
     return result
 
 

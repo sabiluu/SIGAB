@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import wsService from '../services/wsService';
 import { apiFetch } from '../services/api';
 
@@ -6,6 +6,20 @@ export default function useDashboardRealtime() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+
+  const refresh = useCallback(async () => {
+    try {
+      const payload = await apiFetch('/dashboard/realtime');
+      setData(payload);
+      setError(null);
+      setLoading(false);
+      return payload;
+    } catch (err) {
+      setError(err.message || 'Gagal memuat data dashboard');
+      setLoading(false);
+      return null;
+    }
+  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -15,6 +29,7 @@ export default function useDashboardRealtime() {
         const payload = await apiFetch('/dashboard/realtime');
         if (mounted) {
           setData(payload);
+          setError(null);
           setLoading(false);
         }
       } catch (err) {
@@ -44,5 +59,5 @@ export default function useDashboardRealtime() {
     };
   }, []);
 
-  return { data, loading, error };
+  return { data, loading, error, refresh };
 }
