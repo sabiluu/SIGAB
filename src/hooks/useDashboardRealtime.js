@@ -1,15 +1,19 @@
 import { useState, useEffect, useCallback } from 'react';
 import wsService from '../services/wsService';
-import { apiFetch } from '../services/api';
+import {
+  fetchDashboardSnapshot,
+  hydrateDashboardSnapshot,
+  getCachedDashboardSnapshot,
+} from '../services/dashboardService';
 
 export default function useDashboardRealtime() {
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState(() => getCachedDashboardSnapshot());
+  const [loading, setLoading] = useState(() => !getCachedDashboardSnapshot());
   const [error, setError] = useState(null);
 
   const refresh = useCallback(async () => {
     try {
-      const payload = await apiFetch('/dashboard/realtime');
+      const payload = await fetchDashboardSnapshot();
       setData(payload);
       setError(null);
       setLoading(false);
@@ -26,7 +30,7 @@ export default function useDashboardRealtime() {
 
     const fetchInitialData = async () => {
       try {
-        const payload = await apiFetch('/dashboard/realtime');
+        const payload = await fetchDashboardSnapshot();
         if (mounted) {
           setData(payload);
           setError(null);
@@ -42,18 +46,26 @@ export default function useDashboardRealtime() {
 
     fetchInitialData();
 
+    // Sinkronisasi berkala otomatis setiap 5 menit agar seluruh halaman selalu mutakhir & seragam
+    const intervalId = setInterval(fetchInitialData, 5 * 60 * 1000);
+
     // Connect to dashboard websocket channel
     wsService.connect('dashboard');
 
-    // Subscribe to dashboard updates
+    // Subscribe to dashboard updates (selalu lewati hydrateDashboardSnapshot agar seragam)
     const unsubscribe = wsService.on('dashboard_update', (newData) => {
-      if (mounted) {
-        setData(newData);
-      }
+      hydrateDashboardSnapshot(newData)
+        .then((hydrated) => {
+          if (mounted) setData(hydrated);
+        })
+        .catch(() => {
+          if (mounted) setData(newData);
+        });
     });
 
     return () => {
       mounted = false;
+      clearInterval(intervalId);
       unsubscribe();
       wsService.disconnect('dashboard');
     };

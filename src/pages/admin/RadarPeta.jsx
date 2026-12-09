@@ -2,19 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import AdminLayout from '../../components/admin/AdminLayout'
 import RiskMap from '../../components/RiskMap'
 import useDashboardRealtime from '../../hooks/useDashboardRealtime'
-import {
-  getVillages,
-  syncFloodRealtime,
-  getDirectVillageWeather,
-  fetchOpenMeteoWeatherDirect,
-  fetchOpenMeteoDischargeDirect,
-} from '../../services/floodService'
-
-function normalizeVillageKey(name) {
-  const clean = (name || '').replace(/^Desa\s+/i, '').trim().toLowerCase()
-  if (clean === 'kadungrejo') return 'kedungrejo'
-  return clean
-}
+import { normalizeVillageKey } from '../../services/dashboardService'
+import { fetchOpenMeteoWeatherDirect } from '../../services/floodService'
 
 function describeElevation(elev) {
   if (elev == null || Number.isNaN(Number(elev))) return 'Topografi Desa'
@@ -24,218 +13,44 @@ function describeElevation(elev) {
   return 'Dataran Tinggi'
 }
 
-function determineRiskLevel(prob) {
-  if (prob >= 76) return 'awas'
-  if (prob >= 51) return 'tinggi'
-  if (prob >= 25) return 'sedang'
-  return 'rendah'
-}
-
-// Formula probabilitas identik dengan backend app/services/flood_engine.py
-function computeLiveVillageRisk(elevIndex, historyScore, dischargeM3s, precipMm, accum6h) {
-  const elev = Number(elevIndex ?? 18)
-  const hist = Number(historyScore ?? 50)
-  const sDebit = Math.min(100, Math.max(0, (Number(dischargeM3s || 0) / 1500) * 100))
-  const acc = accum6h != null ? Number(accum6h) : Number(precipMm || 0) * 4
-  const sHujan = Math.min(100, Math.max(0, (Number(precipMm || 0) / 25) * 50 + (acc / 75) * 50))
-  const sElevasi = Math.max(0, Math.min(100, (40 - elev) * 3))
-  const sHistori = Math.max(0, Math.min(100, hist))
-  const prob = Number(Math.max(0, Math.min(100, 0.35 * sDebit + 0.3 * sHujan + 0.2 * sElevasi + 0.15 * sHistori)).toFixed(2))
-  return {
-    probability: prob,
-    risk_level: determineRiskLevel(prob),
-  }
-}
-
 export default function RadarPeta() {
-  const { data, error: realtimeError, refresh } = useDashboardRealtime()
+  const { data } = useDashboardRealtime()
   const [selectedVillageName, setSelectedVillageName] = useState('Pucangarum')
-  const [villageMetaByKey, setVillageMetaByKey] = useState({})
-  const [villageWeather, setVillageWeather] = useState(null)
-  const [directLiveSensor, setDirectLiveSensor] = useState(null)
-  const weatherCacheRef = useRef(new Map())
-  const backendSyncTriedRef = useRef(false)
+  const [villageTemp, setVillageTemp] = useState(null)
+  const tempCacheRef = useRef(new Map())
 
-  // Muat metadata lengkap 25 desa (/villages) sebagai jaminan elevation_index & history_score selalu tersedia
-  useEffect(() => {
-    let active = true
-    getVillages()
-      .then((list) => {
-        if (!active || !Array.isArray(list)) return
-        const meta = {}
-        list.forEach((v) => {
-          const key = normalizeVillageKey(v.name)
-          if (key && !meta[key]) {
-            meta[key] = {
-              id: v.id,
-              name: (v.name || '').replace(/^Desa\s+/i, '').trim(),
-              latitude: v.latitude != null ? Number(v.latitude) : null,
-              longitude: v.longitude != null ? Number(v.longitude) : null,
-              elevation_index: v.elevation_index != null ? Number(v.elevation_index) : null,
-              history_score: v.history_score != null ? Number(v.history_score) : null,
-              current_probability: v.current_probability != null ? Number(v.current_probability) : null,
-              current_risk_level: v.current_risk_level || null,
-            }
-          }
-        })
-        setVillageMetaByKey(meta)
-      })
-      .catch(() => {
-        // Tetap gunakan data dari /dashboard/realtime jika /villages gagal
-      })
-    return () => {
-      active = false
-    }
-  }, [])
+  const isSimulationMode =
+    data?.weather?.api_source === 'simulation' ||
+    data?.discharge?.api_source === 'simulation'
 
-  const weatherSource = data?.weather?.api_source || null
-  const dischargeSource = data?.discharge?.api_source || null
-  const isSimulationMode = weatherSource === 'simulation' || dischargeSource === 'simulation'
-  const isBackendMock =
-    (weatherSource && weatherSource.startsWith('mock')) ||
-    (dischargeSource && dischargeSource.startsWith('mock')) ||
-    (!weatherSource &&
-      Number(data?.discharge?.discharge_m3s) === 1250 &&
-      Number(data?.weather?.precipitation_mm) === 18.5)
-
-  // 1. Jika backend masih menyimpan fallback mock (dan tidak sedang simulasi), otomatis picu sinkronisasi server
-  useEffect(() => {
-    if (isSimulationMode || !isBackendMock || backendSyncTriedRef.current) return
-    backendSyncTriedRef.current = true
-    syncFloodRealtime()
-      .then(() => {
-        weatherCacheRef.current.clear()
-        return refresh()
-      })
-      .catch(() => {
-        // Jika belum login admin / server tidak bisa akses Open-Meteo, koneksi live langsung browser tetap berjalan
-      })
-  }, [isSimulationMode, isBackendMock, refresh])
-
-  // 2. Koneksi otomatis & berkala (setiap 5 menit) ke Open-Meteo live + refresh realtime dashboard
-  useEffect(() => {
-    if (isSimulationMode) {
-      setDirectLiveSensor(null)
-      return
-    }
-
-    let cancelled = false
-    const pullDirectLive = async () => {
-      try {
-        const [liveWeather, liveDischarge] = await Promise.all([
-          fetchOpenMeteoWeatherDirect(-7.1282, 112.1039),
-          fetchOpenMeteoDischargeDirect(-7.12, 112.08),
-        ])
-        if (!cancelled) {
-          setDirectLiveSensor({
-            weather: liveWeather,
-            discharge: liveDischarge,
-          })
-        }
-      } catch {
-        // Biarkan data terakhir tetap tampil jika browser sedang offline
-      }
-    }
-
-    if (isBackendMock || realtimeError || !data?.discharge) {
-      pullDirectLive()
-    }
-
-    const intervalId = setInterval(() => {
-      refresh()
-      if (isBackendMock || realtimeError || !data?.discharge) {
-        pullDirectLive()
-      }
-    }, 5 * 60 * 1000)
-
-    return () => {
-      cancelled = true
-      clearInterval(intervalId)
-    }
-  }, [isSimulationMode, isBackendMock, realtimeError, data?.discharge, refresh])
-
-  const useDirectLive =
-    !isSimulationMode &&
-    Boolean(directLiveSensor) &&
-    (isBackendMock || Boolean(realtimeError) || !data?.discharge)
-
-  // Normalisasi dan gabungkan data realtime + metadata 25 desa unik tanpa duplikasi
+  // Gunakan langsung data terpadu 25 desa dari useDashboardRealtime (100% identik dengan Dashboard)
   const villages = useMemo(() => {
     const rawVillages = data?.villages || []
-    const villagesMap = new Map()
-
+    const seen = new Set()
+    const list = []
     rawVillages.forEach((v) => {
-      const key = normalizeVillageKey(v.name)
-      if (!key || villagesMap.has(key)) return
-      const meta = villageMetaByKey[key] || {}
-      const displayName = (v.name || meta.name || key).replace(/^Desa\s+/i, '').trim()
-      const elevRaw = v.elevation_index != null ? v.elevation_index : meta.elevation_index
-      const histRaw = v.history_score != null ? v.history_score : meta.history_score
-      const elevVal = elevRaw != null ? Number(elevRaw) : null
-      const histVal = histRaw != null ? Number(histRaw) : null
-
-      let prob = v.current_probability != null ? Number(v.current_probability) : Number(v.probability || 0)
-      let risk = (v.current_risk_level || v.risk_level || determineRiskLevel(prob)).toLowerCase()
-
-      if (useDirectLive && directLiveSensor) {
-        const liveCalc = computeLiveVillageRisk(
-          elevVal,
-          histVal,
-          directLiveSensor.discharge.discharge_m3s,
-          directLiveSensor.weather.precipitation_mm,
-          directLiveSensor.weather.accumulated_6h
-        )
-        prob = liveCalc.probability
-        risk = liveCalc.risk_level
-      }
-
-      villagesMap.set(key, {
-        ...meta,
+      const key = normalizeVillageKey(v.cleanName || v.name)
+      if (!key || seen.has(key)) return
+      seen.add(key)
+      const prob = v.current_probability != null ? Number(v.current_probability) : Number(v.probability || 0)
+      const risk = (
+        v.current_risk_level ||
+        v.risk_level ||
+        (prob >= 76 ? 'awas' : prob >= 51 ? 'tinggi' : prob >= 25 ? 'sedang' : 'rendah')
+      ).toLowerCase()
+      const displayName = (v.name || key).replace(/^Desa\s+/i, '').trim()
+      list.push({
         ...v,
         name: displayName.charAt(0).toUpperCase() + displayName.slice(1),
         cleanName: key,
-        latitude: v.latitude != null ? Number(v.latitude) : meta.latitude,
-        longitude: v.longitude != null ? Number(v.longitude) : meta.longitude,
-        elevation_index: elevVal,
-        history_score: histVal,
         probability: prob,
         current_probability: prob,
         risk_level: risk,
         current_risk_level: risk,
       })
     })
-
-    // Fallback jika /dashboard/realtime belum selesai tetapi /villages sudah tersedia
-    if (villagesMap.size === 0) {
-      Object.entries(villageMetaByKey).forEach(([key, meta]) => {
-        let prob = meta.current_probability != null ? Number(meta.current_probability) : 0
-        let risk = (meta.current_risk_level || determineRiskLevel(prob)).toLowerCase()
-        if (useDirectLive && directLiveSensor) {
-          const liveCalc = computeLiveVillageRisk(
-            meta.elevation_index,
-            meta.history_score,
-            directLiveSensor.discharge.discharge_m3s,
-            directLiveSensor.weather.precipitation_mm,
-            directLiveSensor.weather.accumulated_6h
-          )
-          prob = liveCalc.probability
-          risk = liveCalc.risk_level
-        }
-        const displayName = meta.name || key
-        villagesMap.set(key, {
-          ...meta,
-          name: displayName.charAt(0).toUpperCase() + displayName.slice(1),
-          cleanName: key,
-          probability: prob,
-          current_probability: prob,
-          risk_level: risk,
-          current_risk_level: risk,
-        })
-      })
-    }
-
-    return Array.from(villagesMap.values())
-  }, [data?.villages, villageMetaByKey, useDirectLive, directLiveSensor])
+    return list
+  }, [data?.villages])
 
   const sortedPriority = useMemo(
     () => [...villages].sort((a, b) => b.probability - a.probability).slice(0, 6),
@@ -252,7 +67,7 @@ export default function RadarPeta() {
       villages[0] || {
         name: selectedVillageName || 'Pucangarum',
         cleanName: cleanSelected || 'pucangarum',
-        risk_level: 'sedang',
+        risk_level: 'rendah',
         probability: 0,
         elevation_index: null,
         history_score: null,
@@ -262,85 +77,52 @@ export default function RadarPeta() {
     )
   }, [villages, cleanSelected, selectedVillageName])
 
-  // Ambil cuaca live Open-Meteo otomatis sesuai koordinat desa terpilih (bukan saat simulasi)
+  // Ambil suhu lokal koordinat desa terpilih (info tambahan tanpa mengubah kesesuaian angka dengan Dashboard)
   useEffect(() => {
     if (isSimulationMode) {
-      setVillageWeather(null)
+      setVillageTemp(null)
       return
     }
     const lat = Number(currentVillage?.latitude)
     const lon = Number(currentVillage?.longitude)
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
-      setVillageWeather(null)
+      setVillageTemp(null)
       return
     }
 
     const cacheKey = `${currentVillage.cleanName}:${lat.toFixed(4)},${lon.toFixed(4)}`
-    const cached = weatherCacheRef.current.get(cacheKey)
+    const cached = tempCacheRef.current.get(cacheKey)
     if (cached && Date.now() - cached.fetchedAt < 5 * 60 * 1000) {
-      setVillageWeather(cached.payload)
+      setVillageTemp(cached.temp)
       return
     }
 
     let cancelled = false
-    const loadVillageWeather = async () => {
-      try {
-        if (!useDirectLive && !isBackendMock) {
-          const res = await getDirectVillageWeather(lat, lon)
-          if (!cancelled && res && !String(res.api_source || '').startsWith('mock')) {
-            weatherCacheRef.current.set(cacheKey, { payload: res, fetchedAt: Date.now() })
-            setVillageWeather(res)
-            return
-          }
-        }
-      } catch {
-        // Lanjut langsung ke Open-Meteo live
-      }
+    fetchOpenMeteoWeatherDirect(lat, lon)
+      .then((res) => {
+        if (cancelled || res?.temperature_c == null) return
+        const t = Number(res.temperature_c)
+        tempCacheRef.current.set(cacheKey, { temp: t, fetchedAt: Date.now() })
+        setVillageTemp(t)
+      })
+      .catch(() => {
+        if (!cancelled) setVillageTemp(null)
+      })
 
-      try {
-        const directRes = await fetchOpenMeteoWeatherDirect(lat, lon)
-        if (!cancelled && directRes) {
-          weatherCacheRef.current.set(cacheKey, { payload: directRes, fetchedAt: Date.now() })
-          setVillageWeather(directRes)
-        }
-      } catch {
-        if (!cancelled) setVillageWeather(null)
-      }
-    }
-
-    loadVillageWeather()
     return () => {
       cancelled = true
     }
-  }, [
-    currentVillage?.cleanName,
-    currentVillage?.latitude,
-    currentVillage?.longitude,
-    isSimulationMode,
-    isBackendMock,
-    useDirectLive,
-  ])
-
-  const activeDischargeRaw = isSimulationMode
-    ? data?.discharge?.discharge_m3s
-    : useDirectLive
-      ? directLiveSensor?.discharge?.discharge_m3s
-      : data?.discharge?.discharge_m3s
+  }, [currentVillage?.cleanName, currentVillage?.latitude, currentVillage?.longitude, isSimulationMode])
 
   const dischargeVal =
-    activeDischargeRaw != null
-      ? Math.round(Number(activeDischargeRaw)).toLocaleString('id-ID')
+    data?.discharge?.discharge_m3s != null
+      ? Math.round(Number(data.discharge.discharge_m3s)).toLocaleString('id-ID')
       : '—'
 
-  const activeRainRaw = isSimulationMode
-    ? data?.weather?.precipitation_mm
-    : villageWeather?.precipitation_mm != null
-      ? Number(villageWeather.precipitation_mm)
-      : useDirectLive
-        ? directLiveSensor?.weather?.precipitation_mm
-        : data?.weather?.precipitation_mm
-
-  const rainVal = activeRainRaw != null ? Number(Number(activeRainRaw).toFixed(1)) : '—'
+  const rainVal =
+    data?.weather?.precipitation_mm != null
+      ? Number(Number(data.weather.precipitation_mm).toFixed(1))
+      : '—'
 
   const dischargeSublabel = isSimulationMode
     ? 'Bengawan Solo • Simulasi'
@@ -348,8 +130,8 @@ export default function RadarPeta() {
 
   const rainSublabel = isSimulationMode
     ? 'Kec. Baureno • Simulasi'
-    : villageWeather
-      ? `Desa ${currentVillage.name.replace(/^Desa\s+/i, '')} • ${Number(villageWeather.temperature_c || 0).toFixed(1)}°C`
+    : villageTemp != null
+      ? `Desa ${currentVillage.name.replace(/^Desa\s+/i, '')} • ${villageTemp.toFixed(1)}°C`
       : 'Kec. Baureno • Live Open-Meteo'
 
   const handleSelectVillage = (villageObj) => {
@@ -415,7 +197,7 @@ export default function RadarPeta() {
               onSelectVillage={handleSelectVillage}
               selectedVillageName={selectedVillageName}
               shelters={data?.shelters || []}
-              villagesData={villages.length > 0 ? villages : (data?.villages || [])}
+              villagesData={villages}
               height="100%"
             />
           </div>

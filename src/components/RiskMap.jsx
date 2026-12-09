@@ -5,6 +5,7 @@ import baurenoVillagesData from '../data/baureno_villages_real.json'
 import { apiFetch, getSimulationStatus } from '../services/api'
 import wsService from '../services/wsService'
 import { getVillages } from '../services/floodService'
+import { fetchDashboardSnapshot, hydrateDashboardSnapshot } from '../services/dashboardService'
 
 // Center coordinate & boundary bounds for map view - Kecamatan Baureno
 export const baurenoCenter = [-7.118, 112.102]
@@ -318,7 +319,7 @@ export default function RiskMap({
     let active = true;
     async function fetchVillageData() {
       try {
-        const realtime = await apiFetch('/dashboard/realtime');
+        const realtime = await fetchDashboardSnapshot();
         if (active && realtime && Array.isArray(realtime.villages) && realtime.villages.length > 0) {
           setDbVillages(realtime.villages);
           return;
@@ -340,9 +341,17 @@ export default function RiskMap({
     fetchVillageData();
 
     const unsubDash = wsService.on('dashboard_update', (data) => {
-      if (active && data && Array.isArray(data.villages) && data.villages.length > 0) {
-        setDbVillages(data.villages);
-      }
+      hydrateDashboardSnapshot(data)
+        .then((hydrated) => {
+          if (active && hydrated && Array.isArray(hydrated.villages) && hydrated.villages.length > 0) {
+            setDbVillages(hydrated.villages);
+          }
+        })
+        .catch(() => {
+          if (active && data && Array.isArray(data.villages) && data.villages.length > 0) {
+            setDbVillages(data.villages);
+          }
+        });
     });
 
     return () => {

@@ -1301,13 +1301,23 @@ function AdminHome() {
     }
   }
 
-  const dischargeVal = isEmergency
-    ? '1.950'
-    : (realtimeData?.discharge?.discharge_m3s 
-        ? Math.round(realtimeData.discharge.discharge_m3s).toLocaleString('id-ID')
-        : '1.200')
+  const isSimMode =
+    realtimeData?.discharge?.api_source === 'simulation' ||
+    realtimeData?.weather?.api_source === 'simulation'
 
-  const rainVal = isEmergency ? 148 : (realtimeData?.weather?.precipitation_mm ?? 0)
+  const dischargeVal =
+    realtimeData?.discharge?.discharge_m3s != null
+      ? Math.round(Number(realtimeData.discharge.discharge_m3s)).toLocaleString('id-ID')
+      : isEmergency
+        ? '1.950'
+        : '—'
+
+  const rainVal =
+    realtimeData?.weather?.precipitation_mm != null
+      ? Number(Number(realtimeData.weather.precipitation_mm).toFixed(1))
+      : isEmergency
+        ? 148
+        : '—'
 
   const getVulnerableSummary = (t) => {
     const v = []
@@ -1539,7 +1549,7 @@ function AdminHome() {
               label="RERATA DEBIT SUNGAI"
               value={dischargeVal}
               unit="m³/s"
-              change={isEmergency ? 'Simulasi Banjir Parah' : 'Live GloFAS'}
+              change={isEmergency ? 'Simulasi Banjir Parah' : isSimMode ? 'Simulasi Aktif' : 'Live GloFAS'}
               danger={isEmergency}
             />
             <Kpi
@@ -1554,7 +1564,7 @@ function AdminHome() {
               label="RERATA CURAH HUJAN"
               value={rainVal}
               unit="mm"
-              change={isEmergency ? 'Simulasi Hujan Ekstrem' : 'Live Open-Meteo'}
+              change={isEmergency ? 'Simulasi Hujan Ekstrem' : isSimMode ? 'Simulasi Aktif' : 'Live Open-Meteo'}
               danger={isEmergency}
             />
             <Kpi
