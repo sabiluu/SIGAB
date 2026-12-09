@@ -1284,6 +1284,10 @@ function AdminHome() {
         has_toddler: true,
         has_pregnant: false,
         has_disability: false,
+        elderly_count: 1,
+        toddler_count: 1,
+        pregnant_count: 0,
+        disability_count: 0,
         is_simulation: true
       }
       await createSOSTicket(payload)
@@ -1307,10 +1311,14 @@ function AdminHome() {
 
   const getVulnerableSummary = (t) => {
     const v = []
-    if (t.has_elderly) v.push('Lansia')
-    if (t.has_toddler) v.push('Balita')
-    if (t.has_pregnant) v.push('Ibu Hamil')
-    if (t.has_disability) v.push('Difabel')
+    const e = Number(t.elderly_count || 0) || (t.has_elderly ? 1 : 0)
+    const td = Number(t.toddler_count || 0) || (t.has_toddler ? 1 : 0)
+    const p = Number(t.pregnant_count || 0) || (t.has_pregnant ? 1 : 0)
+    const d = Number(t.disability_count || 0) || (t.has_disability ? 1 : 0)
+    if (e > 0) v.push(`${e} Lansia`)
+    if (td > 0) v.push(`${td} Balita`)
+    if (p > 0) v.push(`${p} Ibu Hamil`)
+    if (d > 0) v.push(`${d} Difabel`)
     return v.length > 0 ? ` • ${v.join(', ')}` : ''
   }
 

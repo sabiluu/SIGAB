@@ -188,18 +188,22 @@ async def create_sos_ticket(
             except Exception as e:
                 db.rollback()
 
-    # Kalkulasi priority_score sesuai PRD Persamaan (5):
-    # P_SOS = 10 * N_jiwa + 25 * I_lansia + 25 * I_balita + 30 * I_disabilitas + 20 * I_hamil
-    family_cnt = max(1, ticket.family_count if ticket.family_count is not None else 1)
-    priority_score = family_cnt * 10
-    if ticket.has_elderly:
-        priority_score += 25
-    if ticket.has_toddler:
-        priority_score += 25
-    if ticket.has_disability:
-        priority_score += 30
-    if ticket.has_pregnant:
-        priority_score += 20
+    # Kalkulasi priority_score sesuai PRD Persamaan (5) berbasis jumlah tiap kelompok rentan:
+    # P_SOS = 10 * N_jiwa + 25 * N_lansia + 25 * N_balita + 30 * N_disabilitas + 20 * N_hamil
+    elderly_cnt = max(int(ticket.elderly_count or 0), 1 if ticket.has_elderly else 0)
+    toddler_cnt = max(int(ticket.toddler_count or 0), 1 if ticket.has_toddler else 0)
+    disability_cnt = max(int(ticket.disability_count or 0), 1 if ticket.has_disability else 0)
+    pregnant_cnt = max(int(ticket.pregnant_count or 0), 1 if ticket.has_pregnant else 0)
+    total_vulnerable_cnt = elderly_cnt + toddler_cnt + disability_cnt + pregnant_cnt
+
+    family_cnt = max(1, ticket.family_count if ticket.family_count is not None else 1, total_vulnerable_cnt)
+    priority_score = (
+        family_cnt * 10
+        + elderly_cnt * 25
+        + toddler_cnt * 25
+        + disability_cnt * 30
+        + pregnant_cnt * 20
+    )
 
     # Generate ticket number in format EVAC-BRN-YYYY-MMDD-SEQ per PRD specification
     # Dilengkapi sequential detection, gap protection, dan retry loop collision handling saat lonjakan darurat
@@ -243,10 +247,14 @@ async def create_sos_ticket(
             gps_longitude=ticket.gps_longitude,
             gps_address=ticket.gps_address,
             family_count=family_cnt,
-            has_elderly=ticket.has_elderly,
-            has_toddler=ticket.has_toddler,
-            has_disability=ticket.has_disability,
-            has_pregnant=ticket.has_pregnant,
+            has_elderly=elderly_cnt > 0,
+            has_toddler=toddler_cnt > 0,
+            has_disability=disability_cnt > 0,
+            has_pregnant=pregnant_cnt > 0,
+            elderly_count=elderly_cnt,
+            toddler_count=toddler_cnt,
+            disability_count=disability_cnt,
+            pregnant_count=pregnant_cnt,
             photo_url=ticket.photo_url,
             is_simulation=ticket.is_simulation,
             status="submitted",

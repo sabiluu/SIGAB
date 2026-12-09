@@ -20,6 +20,10 @@ class SOSTicketCreate(BaseModel):
     has_toddler: bool = False
     has_disability: bool = False
     has_pregnant: bool = False
+    elderly_count: int = Field(0, ge=0, le=50)
+    toddler_count: int = Field(0, ge=0, le=50)
+    disability_count: int = Field(0, ge=0, le=50)
+    pregnant_count: int = Field(0, ge=0, le=50)
     photo_url: Optional[str] = None
     is_simulation: bool = False
 
@@ -44,6 +48,10 @@ class SOSTicketResponse(BaseModel):
     has_toddler: bool
     has_disability: bool
     has_pregnant: bool
+    elderly_count: int = 0
+    toddler_count: int = 0
+    disability_count: int = 0
+    pregnant_count: int = 0
     photo_url: Optional[str]
     is_simulation: bool = False
     status: str
@@ -52,6 +60,11 @@ class SOSTicketResponse(BaseModel):
     @classmethod
     def coerce_is_simulation(cls, v):
         return bool(v) if v is not None else False
+
+    @field_validator("elderly_count", "toddler_count", "disability_count", "pregnant_count", mode="before")
+    @classmethod
+    def coerce_vulnerable_counts(cls, v):
+        return int(v) if v is not None else 0
     priority_score: int
     assigned_admin_id: Optional[int]
     assigned_unit: Optional[str]

@@ -230,10 +230,21 @@ export default function MobileWargaView() {
   const [myTickets, setMyTickets] = useState([])
   const [sosFamilyCount, setSosFamilyCount] = useState(3)
   const [sosPatokan, setSosPatokan] = useState('')
-  const [sosElderly, setSosElderly] = useState(true)
-  const [sosToddler, setSosToddler] = useState(false)
-  const [sosPregnant, setSosPregnant] = useState(false)
-  const [sosDisability, setSosDisability] = useState(false)
+  const [sosElderly, setSosElderly] = useState(1)
+  const [sosToddler, setSosToddler] = useState(0)
+  const [sosPregnant, setSosPregnant] = useState(0)
+  const [sosDisability, setSosDisability] = useState(0)
+  const totalSosVulnerable = sosElderly + sosToddler + sosPregnant + sosDisability
+
+  const adjustMobileVulnerable = (current, setter, delta) => {
+    const nextVal = Math.max(0, Math.min(50, current + delta))
+    if (nextVal === current) return
+    setter(nextVal)
+    const nextTotal = totalSosVulnerable - current + nextVal
+    if (nextTotal > sosFamilyCount) {
+      setSosFamilyCount(Math.min(50, nextTotal))
+    }
+  }
   const [sosSubmitting, setSosSubmitting] = useState(false)
   const [sosSuccessMsg, setSosSuccessMsg] = useState('')
   const [sosErrorMsg, setSosErrorMsg] = useState('')
@@ -607,11 +618,15 @@ export default function MobileWargaView() {
           ? `Desa ${activeVillage.cleanName}, Kec. Baureno (Patokan: ${sosPatokan})`
           : `Desa ${activeVillage.cleanName}, Kec. Baureno`,
         patokan: sosPatokan || `Dekat Balai Desa ${activeVillage.cleanName} (Simulasi)`,
-        family_count: Number(sosFamilyCount) || 1,
-        has_elderly: sosElderly,
-        has_toddler: sosToddler,
-        has_pregnant: sosPregnant,
-        has_disability: sosDisability,
+        family_count: Math.max(Number(sosFamilyCount) || 1, totalSosVulnerable),
+        has_elderly: sosElderly > 0,
+        has_toddler: sosToddler > 0,
+        has_pregnant: sosPregnant > 0,
+        has_disability: sosDisability > 0,
+        elderly_count: sosElderly,
+        toddler_count: sosToddler,
+        pregnant_count: sosPregnant,
+        disability_count: sosDisability,
         is_simulation: isSimMode,
       })
       setSosSuccessMsg(
@@ -1418,9 +1433,9 @@ export default function MobileWargaView() {
                   <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                     <button
                       type="button"
-                      disabled={!isEmergency}
-                      onClick={() => setSosFamilyCount(Math.max(1, sosFamilyCount - 1))}
-                      style={{ width: '44px', height: '44px', borderRadius: '10px', border: '1px solid #cbd5e1', background: '#ffffff', fontSize: '1.2rem', fontWeight: 800, cursor: isEmergency ? 'pointer' : 'not-allowed', opacity: isEmergency ? 1 : 0.6 }}
+                      disabled={!isEmergency || sosFamilyCount <= Math.max(1, totalSosVulnerable)}
+                      onClick={() => setSosFamilyCount(Math.max(1, totalSosVulnerable, sosFamilyCount - 1))}
+                      style={{ width: '44px', height: '44px', borderRadius: '10px', border: '1px solid #cbd5e1', background: '#ffffff', fontSize: '1.2rem', fontWeight: 800, cursor: (isEmergency && sosFamilyCount > Math.max(1, totalSosVulnerable)) ? 'pointer' : 'not-allowed', opacity: (isEmergency && sosFamilyCount > Math.max(1, totalSosVulnerable)) ? 1 : 0.5 }}
                     >
                       −
                     </button>
@@ -1430,7 +1445,7 @@ export default function MobileWargaView() {
                     <button
                       type="button"
                       disabled={!isEmergency}
-                      onClick={() => setSosFamilyCount(sosFamilyCount + 1)}
+                      onClick={() => setSosFamilyCount(Math.min(50, sosFamilyCount + 1))}
                       style={{ width: '44px', height: '44px', borderRadius: '10px', border: '1px solid #cbd5e1', background: '#ffffff', fontSize: '1.2rem', fontWeight: 800, cursor: isEmergency ? 'pointer' : 'not-allowed', opacity: isEmergency ? 1 : 0.6 }}
                     >
                       +
@@ -1438,38 +1453,84 @@ export default function MobileWargaView() {
                   </div>
                 </div>
 
-                {/* Kelompok Rentan Checkboxes */}
+                {/* Kelompok Rentan Counters */}
                 <div>
-                  <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700, marginBottom: '6px' }}>
-                    Kelompok Rentan (Prioritas Penyelamatan)
-                  </label>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px', gap: '6px' }}>
+                    <label style={{ display: 'block', fontSize: '0.78rem', fontWeight: 700 }}>
+                      Kelompok Rentan (Jumlah Jiwa)
+                    </label>
+                    {totalSosVulnerable > 0 && (
+                      <span style={{ fontSize: '0.7rem', fontWeight: 800, color: '#007d87', background: '#e6f6f8', padding: '2px 8px', borderRadius: '999px' }}>
+                        {totalSosVulnerable} rentan
+                      </span>
+                    )}
+                  </div>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                     {[
-                      { label: '👴 Lansia', val: sosElderly, set: setSosElderly },
-                      { label: '👶 Balita', val: sosToddler, set: setSosToddler },
-                      { label: '🤰 Ibu Hamil', val: sosPregnant, set: setSosPregnant },
-                      { label: '♿ Disabilitas', val: sosDisability, set: setSosDisability },
+                      { label: 'Lansia (>60 th)', val: sosElderly, set: setSosElderly },
+                      { label: 'Balita / Anak', val: sosToddler, set: setSosToddler },
+                      { label: 'Ibu Hamil', val: sosPregnant, set: setSosPregnant },
+                      { label: 'Disabilitas', val: sosDisability, set: setSosDisability },
                     ].map((item) => (
-                      <button
+                      <div
                         key={item.label}
-                        type="button"
-                        disabled={!isEmergency}
-                        onClick={() => item.set(!item.val)}
                         style={{
                           padding: '10px',
                           borderRadius: '10px',
-                          border: item.val ? '1.5px solid #dc2626' : '1px solid #dce5eb',
-                          background: item.val ? '#fef2f2' : '#ffffff',
-                          color: item.val ? '#dc2626' : '#334155',
-                          fontSize: '0.78rem',
-                          fontWeight: 700,
-                          cursor: isEmergency ? 'pointer' : 'not-allowed',
+                          border: item.val > 0 ? '1.5px solid #008b96' : '1px solid #dce5eb',
+                          background: item.val > 0 ? '#f0fdfa' : '#ffffff',
                           opacity: isEmergency ? 1 : 0.6,
-                          textAlign: 'left',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '8px',
                         }}
                       >
-                        {item.val ? '☑ ' : '☐ '} {item.label}
-                      </button>
+                        <span style={{ fontSize: '0.76rem', fontWeight: 700, color: item.val > 0 ? '#007d87' : '#334155' }}>
+                          {item.label}
+                        </span>
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                          <button
+                            type="button"
+                            disabled={!isEmergency || item.val <= 0}
+                            onClick={() => adjustMobileVulnerable(item.val, item.set, -1)}
+                            style={{
+                              width: '30px',
+                              height: '30px',
+                              borderRadius: '8px',
+                              border: '1px solid #cbd5e1',
+                              background: '#ffffff',
+                              color: '#0c1a24',
+                              fontWeight: 800,
+                              fontSize: '0.95rem',
+                              cursor: (isEmergency && item.val > 0) ? 'pointer' : 'not-allowed',
+                              opacity: (isEmergency && item.val > 0) ? 1 : 0.4,
+                            }}
+                          >
+                            −
+                          </button>
+                          <strong style={{ fontSize: '0.92rem', color: item.val > 0 ? '#007d87' : '#64748b' }}>
+                            {item.val}
+                          </strong>
+                          <button
+                            type="button"
+                            disabled={!isEmergency}
+                            onClick={() => adjustMobileVulnerable(item.val, item.set, 1)}
+                            style={{
+                              width: '30px',
+                              height: '30px',
+                              borderRadius: '8px',
+                              border: '1px solid #008b96',
+                              background: '#008b96',
+                              color: '#ffffff',
+                              fontWeight: 800,
+                              fontSize: '0.95rem',
+                              cursor: isEmergency ? 'pointer' : 'not-allowed',
+                            }}
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
                     ))}
                   </div>
                 </div>

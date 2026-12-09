@@ -466,10 +466,14 @@ export default function MobileAdminView({ initialTab = 'dashboard' }) {
               filteredTickets.map((t) => {
                 const st = statusIndoMap[t.status] || statusIndoMap.submitted
                 const rentanList = []
-                if (t.has_elderly) rentanList.push('Lansia')
-                if (t.has_toddler) rentanList.push('Balita')
-                if (t.has_pregnant) rentanList.push('Ibu Hamil')
-                if (t.has_disability) rentanList.push('Difabel')
+                const e = Number(t.elderly_count || 0) || (t.has_elderly ? 1 : 0)
+                const td = Number(t.toddler_count || 0) || (t.has_toddler ? 1 : 0)
+                const p = Number(t.pregnant_count || 0) || (t.has_pregnant ? 1 : 0)
+                const d = Number(t.disability_count || 0) || (t.has_disability ? 1 : 0)
+                if (e > 0) rentanList.push(`${e} Lansia`)
+                if (td > 0) rentanList.push(`${td} Balita`)
+                if (p > 0) rentanList.push(`${p} Ibu Hamil`)
+                if (d > 0) rentanList.push(`${d} Difabel`)
 
                 return (
                   <article key={t.id} className="m-card" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>

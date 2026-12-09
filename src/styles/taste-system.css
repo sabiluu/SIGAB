@@ -515,3 +515,84 @@ body,
   box-shadow: 0 2px 10px rgba(12, 26, 36, 0.04) !important;
   border-bottom: 1px solid var(--ts-border) !important;
 }
+
+/* SOS Vulnerable Group Stepper Counters */
+.sos-vuln-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.sos-vuln-total-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #e6f6f8;
+  color: #007d87;
+  font-size: 0.72rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.sos-vuln-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 3px;
+}
+
+.sos-vulnerable-card.selected .sos-vuln-stepper {
+  background: #ffffff;
+  border-color: rgba(0, 139, 150, 0.35);
+}
+
+.sos-vuln-step-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0c1a24;
+  font-size: 0.95rem;
+  font-weight: 800;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease, opacity 0.14s ease;
+}
+
+.sos-vuln-step-btn:hover:not(:disabled) {
+  background: #008b96;
+  border-color: #008b96;
+  color: #ffffff;
+}
+
+.sos-vuln-step-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.sos-vuln-step-count {
+  min-width: 22px;
+  text-align: center;
+  font-size: 0.88rem;
+  font-weight: 800;
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+}
+
+.sos-vulnerable-card.selected .sos-vuln-step-count {
+  color: #007d87;
+}

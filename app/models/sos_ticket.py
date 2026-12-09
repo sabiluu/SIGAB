@@ -29,6 +29,10 @@ class SOSTicket(Base):
     has_toddler = Column(Boolean, nullable=False, default=False)
     has_disability = Column(Boolean, nullable=False, default=False)
     has_pregnant = Column(Boolean, nullable=False, default=False)
+    elderly_count = Column(Integer, nullable=False, default=0)
+    toddler_count = Column(Integer, nullable=False, default=0)
+    disability_count = Column(Integer, nullable=False, default=0)
+    pregnant_count = Column(Integer, nullable=False, default=0)
     photo_url = Column(Text, nullable=True)
     is_simulation = Column(Boolean, nullable=False, default=False)
     

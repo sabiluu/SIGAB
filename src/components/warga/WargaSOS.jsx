@@ -140,11 +140,38 @@ export default function WargaSOS({ onNavigate, geo: externalGeo, userProfile = n
   const [detailPatokan, setDetailPatokan] = useState('');
   const [familyCount, setFamilyCount] = useState(1);
   const [vulnerable, setVulnerable] = useState({
-    elderly: false,
-    toddler: false,
-    disability: false,
-    pregnant: false
+    elderly: 0,
+    toddler: 0,
+    disability: 0,
+    pregnant: 0
   });
+  const totalVulnerable = vulnerable.elderly + vulnerable.toddler + vulnerable.pregnant + vulnerable.disability;
+  const hasAnyVulnerable = totalVulnerable > 0;
+
+  const updateVulnerableCount = (key, delta) => {
+    const currentVal = vulnerable[key] || 0;
+    const nextVal = Math.max(0, Math.min(50, currentVal + delta));
+    if (nextVal === currentVal) return;
+    const nextState = { ...vulnerable, [key]: nextVal };
+    const nextTotal = nextState.elderly + nextState.toddler + nextState.pregnant + nextState.disability;
+    setVulnerable(nextState);
+    if (nextTotal > familyCount) {
+      setFamilyCount(Math.min(50, nextTotal));
+    }
+  };
+
+  const formatTicketVulnerable = (t) => {
+    const parts = [];
+    const e = Number(t.elderly_count || 0) || (t.has_elderly ? 1 : 0);
+    const td = Number(t.toddler_count || 0) || (t.has_toddler ? 1 : 0);
+    const p = Number(t.pregnant_count || 0) || (t.has_pregnant ? 1 : 0);
+    const d = Number(t.disability_count || 0) || (t.has_disability ? 1 : 0);
+    if (e > 0) parts.push(`${e} Lansia`);
+    if (td > 0) parts.push(`${td} Balita`);
+    if (p > 0) parts.push(`${p} Ibu Hamil`);
+    if (d > 0) parts.push(`${d} Disabilitas`);
+    return parts.length > 0 ? ` • ${parts.join(' • ')}` : '';
+  };
 
   const [loadingGps, setLoadingGps] = useState(false);
   const [gpsAccuracy, setGpsAccuracy] = useState(geo?.position?.accuracy || null);
@@ -487,11 +514,15 @@ export default function WargaSOS({ onNavigate, geo: externalGeo, userProfile = n
         gps_latitude: gpsLocation.lat,
         gps_longitude: gpsLocation.lng,
         gps_address: fullAddress,
-        family_count: familyCount,
-        has_elderly: vulnerable.elderly,
-        has_toddler: vulnerable.toddler,
-        has_disability: vulnerable.disability,
-        has_pregnant: vulnerable.pregnant,
+        family_count: Math.max(familyCount, totalVulnerable),
+        has_elderly: vulnerable.elderly > 0,
+        has_toddler: vulnerable.toddler > 0,
+        has_disability: vulnerable.disability > 0,
+        has_pregnant: vulnerable.pregnant > 0,
+        elderly_count: vulnerable.elderly,
+        toddler_count: vulnerable.toddler,
+        disability_count: vulnerable.disability,
+        pregnant_count: vulnerable.pregnant,
         photo_url: finalPhotoUrl,
         is_simulation: isSimMode
       };
@@ -787,7 +818,7 @@ export default function WargaSOS({ onNavigate, geo: externalGeo, userProfile = n
                 className="btn-fill-sim"
                 onClick={() => {
                   setFamilyCount(4);
-                  setVulnerable({ elderly: true, toddler: true, pregnant: false, disability: false });
+                  setVulnerable({ elderly: 1, toddler: 1, pregnant: 0, disability: 0 });
                   setDetailPatokan('Air luapan sungai masuk ke dalam rumah setinggi 1.5 meter, arus deras, butuh evakuasi perahu karet segera!');
                   if (!gpsLocation) {
                     setGpsLocation({ lat: -7.1285, lng: 112.104 });
@@ -973,13 +1004,13 @@ export default function WargaSOS({ onNavigate, geo: externalGeo, userProfile = n
                     Data ini menentukan skor prioritas penyelamatan dan kapasitas perahu SAR yang ditugaskan ke lokasi Anda.
                   </p>
                 </div>
-                <div className={`sos-triage-pill ${(vulnerable.elderly || vulnerable.toddler || vulnerable.pregnant || vulnerable.disability) ? 'critical' : 'high'}`}>
+                <div className={`sos-triage-pill ${hasAnyVulnerable ? 'critical' : 'high'}`}>
                   <span className="sos-triage-dot" />
                   <div>
                     <small>Estimasi Prioritas SAR</small>
                     <strong>
-                      {(vulnerable.elderly || vulnerable.toddler || vulnerable.pregnant || vulnerable.disability)
-                        ? 'PRIORITAS UTAMA (Rentan)'
+                      {hasAnyVulnerable
+                        ? `PRIORITAS UTAMA (${totalVulnerable} Rentan)`
                         : 'PRIORITAS TINGGI'}
                     </strong>
                   </div>
@@ -999,8 +1030,9 @@ export default function WargaSOS({ onNavigate, geo: externalGeo, userProfile = n
                     <button
                       type="button"
                       className="sos-counter-btn"
-                      onClick={() => setFamilyCount(Math.max(1, familyCount - 1))}
-                      title="Kurangi"
+                      disabled={familyCount <= Math.max(1, totalVulnerable)}
+                      onClick={() => setFamilyCount(Math.max(1, totalVulnerable, familyCount - 1))}
+                      title={familyCount <= Math.max(1, totalVulnerable) && totalVulnerable > 0 ? 'Kurangi jumlah kelompok rentan terlebih dahulu' : 'Kurangi'}
                     >
                       −
                     </button>
@@ -1023,7 +1055,7 @@ export default function WargaSOS({ onNavigate, geo: externalGeo, userProfile = n
                       key={num}
                       type="button"
                       className={`sos-preset-chip ${familyCount === num ? 'active' : ''}`}
-                      onClick={() => setFamilyCount(num)}
+                      onClick={() => setFamilyCount(Math.max(num, totalVulnerable))}
                     >
                       {num === 6 ? '6+ Jiwa' : `${num} Jiwa`}
                     </button>
@@ -1031,71 +1063,92 @@ export default function WargaSOS({ onNavigate, geo: externalGeo, userProfile = n
                 </div>
               </div>
 
-              {/* Kelompok Rentan Selectable Grid */}
+              {/* Kelompok Rentan Counter Grid */}
               <div className="sos-form-group">
-                <label className="sos-form-label">
-                  Kelompok Rentan (Pilih jika ada anggota keluarga di lokasi):
-                </label>
+                <div className="sos-vuln-label-row">
+                  <label className="sos-form-label" style={{ marginBottom: 0 }}>
+                    Kelompok Rentan (Atur jumlah anggota keluarga di lokasi):
+                  </label>
+                  {totalVulnerable > 0 && (
+                    <span className="sos-vuln-total-pill">
+                      {totalVulnerable} dari {familyCount} jiwa rentan
+                    </span>
+                  )}
+                </div>
                 <div className="sos-vulnerable-grid">
-                  {/* Lansia */}
-                  <div 
-                    className={`sos-vulnerable-card ${vulnerable.elderly ? 'selected' : ''}`}
-                    onClick={() => setVulnerable(prev => ({ ...prev, elderly: !prev.elderly }))}
-                  >
-                    <div className="sos-vuln-left">
-                      <span className="sos-vuln-icon"><IconUser size={19} /></span>
-                      <div className="sos-vuln-info">
-                        <strong>Lansia (&gt;60 th)</strong>
-                        <span>Butuh bantuan mobilitas</span>
+                  {[
+                    {
+                      key: 'elderly',
+                      title: 'Lansia (>60 th)',
+                      subtitle: 'Butuh bantuan mobilitas',
+                      icon: <IconUser size={19} />,
+                    },
+                    {
+                      key: 'toddler',
+                      title: 'Balita / Anak',
+                      subtitle: 'Butuh rompi pelampung anak',
+                      icon: <IconUsers size={19} />,
+                    },
+                    {
+                      key: 'pregnant',
+                      title: 'Ibu Hamil',
+                      subtitle: 'Prioritas medis & ambulans',
+                      icon: <IconHeart size={19} />,
+                    },
+                    {
+                      key: 'disability',
+                      title: 'Disabilitas / Sakit',
+                      subtitle: 'Butuh tandu evakuasi',
+                      icon: <IconAccessibility size={19} />,
+                    },
+                  ].map((item) => {
+                    const count = vulnerable[item.key] || 0;
+                    return (
+                      <div
+                        key={item.key}
+                        className={`sos-vulnerable-card ${count > 0 ? 'selected' : ''}`}
+                        onClick={() => {
+                          if (count === 0) updateVulnerableCount(item.key, 1);
+                        }}
+                      >
+                        <div className="sos-vuln-left">
+                          <span className="sos-vuln-icon">{item.icon}</span>
+                          <div className="sos-vuln-info">
+                            <strong>{item.title}</strong>
+                            <span>{item.subtitle}</span>
+                          </div>
+                        </div>
+                        <div
+                          className="sos-vuln-stepper"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            className="sos-vuln-step-btn"
+                            disabled={count <= 0}
+                            onClick={() => updateVulnerableCount(item.key, -1)}
+                            aria-label={`Kurangi jumlah ${item.title}`}
+                            title={`Kurangi ${item.title}`}
+                          >
+                            −
+                          </button>
+                          <span className="sos-vuln-step-count" aria-live="polite">
+                            {count}
+                          </span>
+                          <button
+                            type="button"
+                            className="sos-vuln-step-btn"
+                            disabled={count >= 50}
+                            onClick={() => updateVulnerableCount(item.key, 1)}
+                            aria-label={`Tambah jumlah ${item.title}`}
+                            title={`Tambah ${item.title}`}
+                          >
+                            +
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                    <span className="sos-vuln-check">{vulnerable.elderly ? '✓' : ''}</span>
-                  </div>
-
-                  {/* Balita */}
-                  <div 
-                    className={`sos-vulnerable-card ${vulnerable.toddler ? 'selected' : ''}`}
-                    onClick={() => setVulnerable(prev => ({ ...prev, toddler: !prev.toddler }))}
-                  >
-                    <div className="sos-vuln-left">
-                      <span className="sos-vuln-icon"><IconUsers size={19} /></span>
-                      <div className="sos-vuln-info">
-                        <strong>Balita / Anak</strong>
-                        <span>Butuh rompi pelampung anak</span>
-                      </div>
-                    </div>
-                    <span className="sos-vuln-check">{vulnerable.toddler ? '✓' : ''}</span>
-                  </div>
-
-                  {/* Ibu Hamil */}
-                  <div 
-                    className={`sos-vulnerable-card ${vulnerable.pregnant ? 'selected' : ''}`}
-                    onClick={() => setVulnerable(prev => ({ ...prev, pregnant: !prev.pregnant }))}
-                  >
-                    <div className="sos-vuln-left">
-                      <span className="sos-vuln-icon"><IconHeart size={19} /></span>
-                      <div className="sos-vuln-info">
-                        <strong>Ibu Hamil</strong>
-                        <span>Prioritas medis & ambulans</span>
-                      </div>
-                    </div>
-                    <span className="sos-vuln-check">{vulnerable.pregnant ? '✓' : ''}</span>
-                  </div>
-
-                  {/* Disabilitas */}
-                  <div 
-                    className={`sos-vulnerable-card ${vulnerable.disability ? 'selected' : ''}`}
-                    onClick={() => setVulnerable(prev => ({ ...prev, disability: !prev.disability }))}
-                  >
-                    <div className="sos-vuln-left">
-                      <span className="sos-vuln-icon"><IconAccessibility size={19} /></span>
-                      <div className="sos-vuln-info">
-                        <strong>Disabilitas / Sakit</strong>
-                        <span>Butuh tandu evakuasi</span>
-                      </div>
-                    </div>
-                    <span className="sos-vuln-check">{vulnerable.disability ? '✓' : ''}</span>
-                  </div>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -1648,7 +1701,7 @@ export default function WargaSOS({ onNavigate, geo: externalGeo, userProfile = n
 
                   <div style={{ fontSize: '0.84rem', color: 'var(--warga-text-body)', lineHeight: 1.5, marginBottom: '8px' }}>
                     <div className="ui-inline-label"><IconPin size={14} /> <span><strong>Lokasi:</strong> {t.gps_address}</span></div>
-                    <div className="ui-inline-label" style={{ marginTop: '3px' }}><IconUsers size={14} /> <span><strong>Jumlah Korban:</strong> {t.family_count} Jiwa {t.has_elderly ? '• Lansia' : ''} {t.has_toddler ? '• Balita' : ''} {t.has_pregnant ? '• Ibu Hamil' : ''} {t.has_disability ? '• Disabilitas' : ''}</span></div>
+                    <div className="ui-inline-label" style={{ marginTop: '3px' }}><IconUsers size={14} /> <span><strong>Jumlah Korban:</strong> {t.family_count} Jiwa{formatTicketVulnerable(t)}</span></div>
                     {t.assigned_unit && (
                       <div className="ui-inline-label" style={{ color: '#b45309', fontWeight: 700, marginTop: '4px' }}>
                         <IconNavigation size={14} /> <span><strong>Armada Ditugaskan:</strong> {t.assigned_unit}</span>

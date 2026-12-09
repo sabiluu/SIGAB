@@ -103,10 +103,14 @@ export default function SOSManager() {
   const getRentanText = (t) => {
     if (!t) return '-'
     const v = []
-    if (t.has_elderly) v.push('Lansia')
-    if (t.has_toddler) v.push('Balita')
-    if (t.has_pregnant) v.push('Ibu Hamil')
-    if (t.has_disability) v.push('Disabilitas')
+    const e = Number(t.elderly_count || 0) || (t.has_elderly ? 1 : 0)
+    const td = Number(t.toddler_count || 0) || (t.has_toddler ? 1 : 0)
+    const p = Number(t.pregnant_count || 0) || (t.has_pregnant ? 1 : 0)
+    const d = Number(t.disability_count || 0) || (t.has_disability ? 1 : 0)
+    if (e > 0) v.push(`${e} Lansia`)
+    if (td > 0) v.push(`${td} Balita`)
+    if (p > 0) v.push(`${p} Ibu Hamil`)
+    if (d > 0) v.push(`${d} Disabilitas`)
     return v.length > 0 ? v.join(', ') : 'Tidak ada'
   }
 
@@ -440,11 +444,21 @@ export default function SOSManager() {
                       {activeTicket.priority_score || 0} <span style={{ fontSize: '0.85rem', fontWeight: 600 }}>poin</span>
                     </div>
                     <div style={{ fontSize: '0.74rem', color: '#475569', marginTop: '6px', lineHeight: 1.4 }}>
-                      Rincian: {activeTicket.family_count || 1} jiwa ({(activeTicket.family_count || 1) * 10} pt)
-                      {activeTicket.has_elderly ? ' + Lansia (25 pt)' : ''}
-                      {activeTicket.has_toddler ? ' + Balita (25 pt)' : ''}
-                      {activeTicket.has_pregnant ? ' + Bumil (30 pt)' : ''}
-                      {activeTicket.has_disability ? ' + Difabel (20 pt)' : ''}
+                      {(() => {
+                        const e = Number(activeTicket.elderly_count || 0) || (activeTicket.has_elderly ? 1 : 0);
+                        const td = Number(activeTicket.toddler_count || 0) || (activeTicket.has_toddler ? 1 : 0);
+                        const d = Number(activeTicket.disability_count || 0) || (activeTicket.has_disability ? 1 : 0);
+                        const p = Number(activeTicket.pregnant_count || 0) || (activeTicket.has_pregnant ? 1 : 0);
+                        return (
+                          <>
+                            Rincian: {activeTicket.family_count || 1} jiwa ({(activeTicket.family_count || 1) * 10} pt)
+                            {e > 0 ? ` + ${e} Lansia (${e * 25} pt)` : ''}
+                            {td > 0 ? ` + ${td} Balita (${td * 25} pt)` : ''}
+                            {d > 0 ? ` + ${d} Difabel (${d * 30} pt)` : ''}
+                            {p > 0 ? ` + ${p} Bumil (${p * 20} pt)` : ''}
+                          </>
+                        );
+                      })()}
                     </div>
                   </div>
                 );

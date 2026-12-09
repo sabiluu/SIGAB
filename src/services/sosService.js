@@ -8,10 +8,31 @@ export async function createSOSTicket(data) {
   const saveLocalFallback = () => {
     const generatedId = 'TKT-' + Math.floor(1000 + Math.random() * 9000);
     const nowIso = new Date().toISOString();
+    const elderlyCnt = Number(data.elderly_count || 0) || (data.has_elderly ? 1 : 0);
+    const toddlerCnt = Number(data.toddler_count || 0) || (data.has_toddler ? 1 : 0);
+    const disabilityCnt = Number(data.disability_count || 0) || (data.has_disability ? 1 : 0);
+    const pregnantCnt = Number(data.pregnant_count || 0) || (data.has_pregnant ? 1 : 0);
+    const familyCnt = Math.max(1, Number(data.family_count || 1), elderlyCnt + toddlerCnt + disabilityCnt + pregnantCnt);
+    const computedScore =
+      familyCnt * 10 +
+      elderlyCnt * 25 +
+      toddlerCnt * 25 +
+      disabilityCnt * 30 +
+      pregnantCnt * 20;
     const localTicket = {
       id: generatedId,
       ticket_number: generatedId,
       ...data,
+      family_count: familyCnt,
+      has_elderly: elderlyCnt > 0,
+      has_toddler: toddlerCnt > 0,
+      has_disability: disabilityCnt > 0,
+      has_pregnant: pregnantCnt > 0,
+      elderly_count: elderlyCnt,
+      toddler_count: toddlerCnt,
+      disability_count: disabilityCnt,
+      pregnant_count: pregnantCnt,
+      priority_score: computedScore,
       status: 'submitted',
       submitted_at: nowIso,
       created_at: nowIso,
