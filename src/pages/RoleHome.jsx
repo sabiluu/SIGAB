@@ -1150,7 +1150,6 @@ function WargaHome() {
 }
 
 function AdminHome() {
-  const { openPanel: openA11yPanel, activeCount: a11yActiveCount } = useAccessibility()
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [currentTime, setCurrentTime] = useState(new Date())
   const [isEmergency, setIsEmergency] = useState(false)
@@ -1403,19 +1402,6 @@ function AdminHome() {
               </svg>
             </i>
             <span>Manajemen Posko</span>
-          </a>
-          <a
-            href="#aksesibilitas"
-            onClick={(e) => {
-              e.preventDefault()
-              openA11yPanel()
-              setSidebarOpen(false)
-            }}
-            title="Pengaturan Aksesibilitas (Alt + A)"
-          >
-            <i><AccessibilityIcon size={18} /></i>
-            <span>Aksesibilitas</span>
-            {a11yActiveCount > 0 && <b>{a11yActiveCount}</b>}
           </a>
         </nav>
         <div className="operator">

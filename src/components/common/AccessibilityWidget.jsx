@@ -5,6 +5,28 @@ import { IconStop, IconVolume } from './Icons'
 const DOCK_STORAGE_KEY = 'sigab_a11y_mobile_y'
 const DOCK_MIN_TOP = 88
 const DOCK_BOTTOM_OFFSET = 148
+const ADMIN_HASHES = new Set([
+  '#petugas',
+  '#admin',
+  '#portal-petugas',
+  '#portal-admin',
+  '#dashboard-petugas',
+  '#dashboard-admin',
+  '#radar',
+  '#radar-admin',
+  '#sos',
+  '#sos-admin',
+  '#posko',
+  '#posko-admin',
+  '#masuk-petugas',
+  '#login-petugas',
+])
+
+function isAdminHash() {
+  if (typeof window === 'undefined') return false
+  const h = (window.location.hash || '').split('?')[0].toLowerCase()
+  return ADMIN_HASHES.has(h)
+}
 
 function clampDockY(y) {
   if (typeof window === 'undefined') return DOCK_MIN_TOP
@@ -49,6 +71,7 @@ export default function AccessibilityWidget() {
   } = useAccessibility()
 
   const panelRef = useRef(null)
+  const [isAdminRoute, setIsAdminRoute] = useState(() => isAdminHash())
   const [dockY, setDockY] = useState(() => {
     if (typeof window === 'undefined') return null
     try {
@@ -66,9 +89,26 @@ export default function AccessibilityWidget() {
   const suppressClickRef = useRef(false)
   const scrollTimerRef = useRef(null)
 
+  // Nonaktifkan widget aksesibilitas saat berada di halaman Admin / Petugas
+  useEffect(() => {
+    const syncRoute = () => {
+      const admin = isAdminHash()
+      setIsAdminRoute(admin)
+      if (admin) closePanel()
+    }
+    syncRoute()
+    window.addEventListener('hashchange', syncRoute)
+    window.addEventListener('popstate', syncRoute)
+    return () => {
+      window.removeEventListener('hashchange', syncRoute)
+      window.removeEventListener('popstate', syncRoute)
+    }
+  }, [closePanel])
+
   // Keyboard shortcut Alt+A to toggle, Escape to close
   useEffect(() => {
     const handleKeyDown = (e) => {
+      if (isAdminRoute) return
       if (e.altKey && (e.key === 'a' || e.key === 'A')) {
         e.preventDefault()
         togglePanel()
@@ -78,7 +118,7 @@ export default function AccessibilityWidget() {
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isPanelOpen, togglePanel, closePanel])
+  }, [isAdminRoute, isPanelOpen, togglePanel, closePanel])
 
   // Auto-tuck mobile dock while scrolling so content remains unobstructed
   useEffect(() => {
@@ -179,6 +219,8 @@ export default function AccessibilityWidget() {
       target.scrollIntoView({ behavior: prefs.reduceMotion ? 'auto' : 'smooth', block: 'start' })
     }
   }
+
+  if (isAdminRoute) return null
 
   return (
     <>
